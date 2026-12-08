@@ -1,0 +1,13 @@
+# build
+bin/
+obj/
+.vs/
+*.user
+
+# executáveis e configs locais
+backup/
+Distribuir/
+App/
+
+# prints soltos na raiz (as imagens usadas ficam em MediviaHelper/imagens)
+/*.png
