@@ -38,6 +38,9 @@ public class RulesForm : Form
     readonly Control[] _colorControls;
     readonly System.Windows.Forms.Timer _liveTimer = new() { Interval = 400 };
     bool _suppress;
+    readonly Dictionary<Control, Label> _rowLabels = new();
+    readonly TableLayoutPanel _side;
+    readonly FlowLayoutPanel _areaRow, _searchRow, _colorBtns, _reqBtns, _reqAreaRow, _blockBtns, _blockAreaRow;
 
     static readonly string[] KeyChoices = BuildKeyChoices();
 
@@ -81,7 +84,8 @@ public class RulesForm : Form
             Text = "A ordem é a prioridade: a regra de cima ganha quando duas estão prontas ao mesmo tempo " +
                    "(no máximo uma tecla por personagem a cada 0,1 s).",
         });
-        _list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true };
+        _list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 24 };
+        _list.DrawItem += DrawRuleItem;
         _list.SelectedIndexChanged += (_, _) => { if (!_suppress) ShowRule(Selected); };
         left.Controls.Add(_list);
         var listBtns = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
@@ -94,14 +98,16 @@ public class RulesForm : Form
         left.Controls.Add(listBtns);
 
         // ----- direita: edição -----
-        var side = new TableLayoutPanel { Dock = DockStyle.Right, Width = 420, Padding = new Padding(8), ColumnCount = 2, AutoScroll = true };
+        var side = _side = new TableLayoutPanel { Dock = DockStyle.Right, Width = 420, Padding = new Padding(8), ColumnCount = 2, AutoScroll = true };
         side.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 135));
         side.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         int row = 0;
         void Row(string label, Control c)
         {
-            side.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left }, 0, row);
+            var l = new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left };
+            side.Controls.Add(l, 0, row);
             side.Controls.Add(c, 1, row);
+            _rowLabels[c] = l;
             row++;
         }
         void Full(Control c) { side.Controls.Add(c, 0, row); side.SetColumnSpan(c, 2); row++; }
@@ -157,10 +163,10 @@ public class RulesForm : Form
         _pickArea = new Button { Text = "Escolher área do clique...", AutoSize = true };
         _pickArea.Click += (_, _) => PickArea();
         _areaLabel = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Theme.Muted };
-        var areaRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-        areaRow.Controls.Add(_pickArea);
-        areaRow.Controls.Add(_areaLabel);
-        Row("Área do clique:", areaRow);
+        _areaRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        _areaRow.Controls.Add(_pickArea);
+        _areaRow.Controls.Add(_areaLabel);
+        Row("Área do clique:", _areaRow);
 
         _clickOnPixel = new CheckBox { Text = "Clicar no mesmo pixel da cor", AutoSize = true };
         _clickOnPixel.CheckedChanged += (_, _) => { Edit(r => r.ClickOnPixel = _clickOnPixel.Checked); UpdateColorEnabled(); };
@@ -216,10 +222,10 @@ public class RulesForm : Form
         _pickSearch = new Button { Text = "Escolher área de busca...", AutoSize = true };
         _pickSearch.Click += (_, _) => PickSearchArea();
         _searchLabel = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Theme.Muted };
-        var searchRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-        searchRow.Controls.Add(_pickSearch);
-        searchRow.Controls.Add(_searchLabel);
-        Row("Área de busca:", searchRow);
+        _searchRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        _searchRow.Controls.Add(_pickSearch);
+        _searchRow.Controls.Add(_searchLabel);
+        Row("Área de busca:", _searchRow);
 
         _minMatches = new NumericUpDown { Dock = DockStyle.Fill, Minimum = 1, Maximum = 1_000_000 };
         _minMatches.ValueChanged += (_, _) => { Edit(r => r.MinMatches = (int)_minMatches.Value); };
@@ -242,15 +248,15 @@ public class RulesForm : Form
         };
         Row("Cores:", _colors);
 
-        var colorBtns = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = Padding.Empty, MaximumSize = new Size(270, 0) };
+        _colorBtns = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = Padding.Empty, MaximumSize = new Size(270, 0) };
         _addCurrent = new Button { Text = "+ Cor atual do pixel", AutoSize = true };
         _addCurrent.Click += (_, _) => AddCurrentColor();
         _addFromShot = new Button { Text = "+ Cor do print...", AutoSize = true };
         _addFromShot.Click += (_, _) => AddColorFromShot();
         _removeColor = new Button { Text = "Remover cor", AutoSize = true };
         _removeColor.Click += (_, _) => RemoveColor();
-        colorBtns.Controls.AddRange(new Control[] { _addCurrent, _addFromShot, _removeColor });
-        Row("", colorBtns);
+        _colorBtns.Controls.AddRange(new Control[] { _addCurrent, _addFromShot, _removeColor });
+        Row("", _colorBtns);
 
         _hex = new TextBox { Width = 80 };
         _hex.TextChanged += (_, _) =>
@@ -282,20 +288,20 @@ public class RulesForm : Form
         _reqColors = new ListBox { Dock = DockStyle.Fill, Height = 64, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 20, IntegralHeight = false };
         _reqColors.DrawItem += DrawColorItem;
         Row("Cores exigidas:", _reqColors);
-        var reqBtns = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = Padding.Empty, MaximumSize = new Size(270, 0) };
+        _reqBtns = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = Padding.Empty, MaximumSize = new Size(270, 0) };
         _reqAdd = new Button { Text = "+ Cor do print...", AutoSize = true };
         _reqAdd.Click += (_, _) => AddRequireColor();
         _reqRemove = new Button { Text = "Remover cor", AutoSize = true };
         _reqRemove.Click += (_, _) => RemoveRequireColor();
-        reqBtns.Controls.AddRange(new Control[] { _reqAdd, _reqRemove });
-        Row("", reqBtns);
+        _reqBtns.Controls.AddRange(new Control[] { _reqAdd, _reqRemove });
+        Row("", _reqBtns);
         _reqAreaBtn = new Button { Text = "Escolher área...", AutoSize = true };
         _reqAreaBtn.Click += (_, _) => PickRequireArea();
         _reqAreaLabel = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Theme.Muted };
-        var reqAreaRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-        reqAreaRow.Controls.Add(_reqAreaBtn);
-        reqAreaRow.Controls.Add(_reqAreaLabel);
-        Row("Área:", reqAreaRow);
+        _reqAreaRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        _reqAreaRow.Controls.Add(_reqAreaBtn);
+        _reqAreaRow.Controls.Add(_reqAreaLabel);
+        Row("Área:", _reqAreaRow);
         _reqMin = new NumericUpDown { Dock = DockStyle.Fill, Minimum = 1, Maximum = 1000000 };
         _reqMin.ValueChanged += (_, _) => { Edit(r => r.RequireMinMatches = (int)_reqMin.Value); if (!_suppress) UpdateLive(); };
         Row("Mínimo de pixels:", _reqMin);
@@ -310,15 +316,15 @@ public class RulesForm : Form
         _blockList = new ListBox { Dock = DockStyle.Fill, Height = 64, IntegralHeight = false, HorizontalScrollbar = true };
         _blockList.SelectedIndexChanged += (_, _) => { if (!_suppress && _blockClear != null) _blockClear.Enabled = _blockList.SelectedIndex >= 0; };
         Row("Imagens:", _blockList);
-        var blockBtns = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = Padding.Empty, MaximumSize = new Size(270, 0) };
+        _blockBtns = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = Padding.Empty, MaximumSize = new Size(270, 0) };
         _blockPick = new Button { Text = "Escolher arquivo...", AutoSize = true };
         _blockPick.Click += (_, _) => PickBlockImage();
         _blockCrop = new Button { Text = "Recortar do jogo...", AutoSize = true };
         _blockCrop.Click += (_, _) => CropBlockImage();
         _blockClear = new Button { Text = "Remover imagem", AutoSize = true };
         _blockClear.Click += (_, _) => RemoveBlockImage();
-        blockBtns.Controls.AddRange(new Control[] { _blockPick, _blockCrop, _blockClear });
-        Row("", blockBtns);
+        _blockBtns.Controls.AddRange(new Control[] { _blockPick, _blockCrop, _blockClear });
+        Row("", _blockBtns);
 
         _blockWhere = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
         _blockWhere.Items.AddRange(new object[] { "Na janela inteira", "Só numa área" });
@@ -327,10 +333,10 @@ public class RulesForm : Form
         _blockAreaBtn = new Button { Text = "Escolher área...", AutoSize = true };
         _blockAreaBtn.Click += (_, _) => PickBlockArea();
         _blockAreaLabel = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Theme.Muted };
-        var blockAreaRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-        blockAreaRow.Controls.Add(_blockAreaBtn);
-        blockAreaRow.Controls.Add(_blockAreaLabel);
-        Row("", blockAreaRow);
+        _blockAreaRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        _blockAreaRow.Controls.Add(_blockAreaBtn);
+        _blockAreaRow.Controls.Add(_blockAreaLabel);
+        Row("", _blockAreaRow);
         _blockPause = new NumericUpDown { Dock = DockStyle.Fill, Minimum = 0, Maximum = 3600, Increment = 5, DecimalPlaces = 1 };
         _blockPause.ValueChanged += (_, _) => Edit(r => r.BlockPauseMs = ToMs(_blockPause.Value));
         Row("Ao achar, pausar (s):", _blockPause);
@@ -479,6 +485,7 @@ public class RulesForm : Form
         _reqColors.Enabled = _reqAdd.Enabled = _reqAreaBtn.Enabled = _reqMin.Enabled = on;
         _reqRemove.Enabled = on && _reqColors.Items.Count > 0;
         _reqAreaLabel.Text = r == null ? "" : $"({r.RequireX}, {r.RequireY})  {r.RequireW} x {r.RequireH}";
+        UpdateVisibility();
     }
 
     /// <summary>Adiciona uma cor exigida clicando num pixel do print.</summary>
@@ -557,6 +564,51 @@ public class RulesForm : Form
         _pickArea.Enabled = click && !onPixel;
         _areaLabel.Visible = click;
         if (Selected != null) _areaLabel.Text = AreaText(Selected);
+        UpdateVisibility();
+    }
+
+    static readonly KeyRule Blank = new();
+
+    /// <summary>Esconde uma linha do painel (o controle e o rótulo dela).</summary>
+    void ShowRow(Control c, bool visible)
+    {
+        c.Visible = visible;
+        if (_rowLabels.TryGetValue(c, out var l)) l.Visible = visible;
+    }
+
+    /// <summary>Só mostra as opções que valem para o que está escolhido (ex.: modo pixel esconde a área de busca).</summary>
+    void UpdateVisibility()
+    {
+        var r = Selected ?? Blank;
+        bool color = r.Trigger != TriggerKind.Always;
+        bool area = r.SearchInArea;
+        bool click = r.Action != ActionKind.Key;
+        _side.SuspendLayout();
+        ShowRow(_readFrom, r.WindowTitle.Length == 0);
+        ShowRow(_key, !click);
+        ShowRow(_areaRow, click);
+        ShowRow(_clickOnPixel, click && color);
+        ShowRow(_where, color);
+        ShowRow(_pick, color && !area);
+        ShowRow(_px, color && !area);
+        ShowRow(_py, color && !area);
+        ShowRow(_searchRow, color && area);
+        ShowRow(_minMatches, color && area);
+        ShowRow(_colors, color);
+        ShowRow(_colorBtns, color);
+        _addCurrent.Visible = !area;
+        ShowRow(_hex, color);
+        ShowRow(_tol, color);
+        bool req = r.RequireEnabled;
+        ShowRow(_reqColors, req);
+        ShowRow(_reqBtns, req);
+        ShowRow(_reqAreaRow, req);
+        ShowRow(_reqMin, req);
+        bool block = r.HasBlockImage;
+        ShowRow(_blockWhere, block);
+        ShowRow(_blockAreaRow, block && r.BlockInArea);
+        ShowRow(_blockPause, block);
+        _side.ResumeLayout(true);
     }
 
     static string AreaText(KeyRule r) =>
@@ -584,6 +636,7 @@ public class RulesForm : Form
         _blockWhere.Enabled = _blockPause.Enabled = has;
         _blockAreaBtn.Enabled = has && r!.BlockInArea;
         _blockAreaLabel.Text = r != null && r.BlockInArea ? $"({r.BlockX}, {r.BlockY})  {r.BlockW} x {r.BlockH}" : "";
+        UpdateVisibility();
     }
 
     void PickBlockImage()
@@ -791,7 +844,12 @@ public class RulesForm : Form
     }
 
     /// <summary>"Ler/testar no" só faz sentido quando a regra vale para todos os personagens.</summary>
-    void UpdateReadFrom() => _readFrom.Enabled = Selected != null && Selected.WindowTitle.Length == 0;
+    void UpdateReadFrom()
+    {
+        _readFrom.Enabled = Selected != null && Selected.WindowTitle.Length == 0;
+        UpdateVisibility();
+        _list.Invalidate(); // a cor/etiqueta do personagem na lista pode ter mudado
+    }
 
     static string ShortTitle(string title) =>
         title.StartsWith("Medivia - ", StringComparison.OrdinalIgnoreCase) ? title[10..] : title;
@@ -838,6 +896,62 @@ public class RulesForm : Form
         }
         var (_, what) = AutoEngine.Execute(t.Hwnd, r, found);
         _live.Text = $"Enviado: {what} para \"{t.Title}\". Confira no jogo se a ação aconteceu.";
+    }
+
+    // ---------------------------------------------------------------- lista de regras (cor por personagem)
+    static readonly Color[] CharPalette =
+    {
+        Color.FromArgb(52, 120, 230),  // azul
+        Color.FromArgb(230, 120, 30),  // laranja
+        Color.FromArgb(40, 170, 80),   // verde
+        Color.FromArgb(150, 80, 200),  // roxo
+        Color.FromArgb(215, 55, 60),   // vermelho
+        Color.FromArgb(20, 165, 165),  // turquesa
+        Color.FromArgb(200, 160, 0),   // amarelo
+        Color.FromArgb(220, 70, 150),  // rosa
+    };
+
+    /// <summary>Cor fixa de cada personagem (cinza = regra para todos).</summary>
+    Color CharColor(string title)
+    {
+        if (title.Length == 0) return Color.FromArgb(120, 120, 120);
+        int i = _window.Items.IndexOf(title) - 1;
+        if (i < 0) i = (int)((uint)title.GetHashCode() % CharPalette.Length);
+        return CharPalette[i % CharPalette.Length];
+    }
+
+    static string CharTag(KeyRule r) => r.WindowTitle.Length == 0 ? "Todos" : ShortTitle(r.WindowTitle);
+
+    void DrawRuleItem(object? sender, DrawItemEventArgs e)
+    {
+        Theme.DrawItemBack(e, _list);
+        if (e.Index < 0 || e.Index >= _list.Items.Count) return;
+        var r = (KeyRule)_list.Items[e.Index];
+        var g = e.Graphics;
+        var b = e.Bounds;
+        var col = CharColor(r.WindowTitle);
+        using var bold = new Font(_list.Font, FontStyle.Bold);
+        const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+
+        // a etiqueta tem a largura da maior, para o texto das regras ficar alinhado
+        int tagW = _list.Items.Cast<KeyRule>().Select(x => TextRenderer.MeasureText(g, CharTag(x), bold, Size.Empty, flags).Width).DefaultIfEmpty(0).Max() + 12;
+
+        // faixa colorida na borda + etiqueta com o nome do personagem
+        using (var br = new SolidBrush(col)) g.FillRectangle(br, b.X, b.Y, 5, b.Height);
+        var chip = new Rectangle(b.X + 9, b.Y + 3, tagW, b.Height - 6);
+        using (var br = new SolidBrush(r.Enabled ? col : Color.FromArgb(110, col))) g.FillRectangle(br, chip);
+        TextRenderer.DrawText(g, CharTag(r), bold, chip, Color.White,
+            flags | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+
+        bool sel = (e.State & DrawItemState.Selected) != 0;
+        var text = r.ToString();
+        var textColor = !r.Enabled && !sel ? Theme.Muted : Theme.ItemText(e);
+        var at = new Point(chip.Right + 8, b.Y + (b.Height - _list.Font.Height) / 2);
+        TextRenderer.DrawText(g, text, _list.Font, at, textColor, TextFormatFlags.NoPrefix);
+
+        int w = at.X - b.X + TextRenderer.MeasureText(g, text, _list.Font).Width + 6;
+        if (w > _list.HorizontalExtent) _list.HorizontalExtent = w;
+        e.DrawFocusRectangle();
     }
 
     // ---------------------------------------------------------------- lista de cores
