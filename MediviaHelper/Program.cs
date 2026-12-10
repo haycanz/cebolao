@@ -3,10 +3,12 @@ namespace MediviaHelper;
 static class Program
 {
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
+        Updater.WaitForOldProcess(args);
         ApplicationConfiguration.Initialize();
         BuiltInImages.Extract();
+        Updater.CleanupOld();
         Theme.Apply(AppConfig.Load().ThemeKind);
         Application.Run(new MainForm());
     }

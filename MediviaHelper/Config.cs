@@ -94,6 +94,8 @@ public class KeyRule
     public int RuneCost => RuneMana > 0 ? RuneMana : Runes.Find(RuneId)?.Mana ?? 0;
     /// <summary>Tipo Comida: imagens da comida (qualquer uma serve).</summary>
     public List<string> FoodImages { get; set; } = new();
+    /// <summary>Tipo Fazer food: não aperta a hotkey com a capacity (janela Health) abaixo disto.</summary>
+    public int MakeFoodMinCap { get; set; } = 20;
     /// <summary>Tipo Comida: área onde procurar a comida (ex.: a mochila).</summary>
     public int FoodX { get; set; }
     public int FoodY { get; set; }
@@ -266,7 +268,7 @@ public class KeyRule
             case RuleKind.Timed:
                 return $"{off}{Name}: {Key} {every}";
             case RuleKind.MakeFood:
-                return $"{off}{Name}: fazer food na hotkey {HotkeyWriter.Label(Key)}, {every}";
+                return $"{off}{Name}: fazer food na hotkey {HotkeyWriter.Label(Key)}, {every}, se capacity >= {MakeFoodMinCap}";
             case RuleKind.Rune:
                 var rune = Runes.Find(RuneId);
                 return $"{off}{Name}: runa {rune?.Name ?? "?"} na hotkey {Key} (\"{rune?.Words ?? "?"}\", {RuneCost} de mana), {every} enquanto tiver mana";

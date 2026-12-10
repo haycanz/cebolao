@@ -33,6 +33,7 @@ Você monta regras e liga a automação por personagem. Ao criar uma regra, voc�
   (UH 80, SD 180, GFB 110, Explosive 1050, Explosion 145, Magic Wall 250, Destroy Field 60; dá para mudar). Quando a mana fica abaixo disso,
   ele para e espera a mana encher toda antes de voltar. A leitura usa o leitor de texto (OCR) que já vem no Windows 10/11.
 - **Fazer food**: aperta a hotkey de fazer food (escolhida numa lista), com um tempo sorteado entre um mínimo e um máximo.
+  Lê a *Capacity* na janela Health e para de apertar se ela estiver abaixo de 20 (dá para mudar), voltando quando subir.
 - **Comer food**: você adiciona as imagens da comida e escolhe a área (ex.: a mochila). O Cebolão clica com o botão direito na comida até
   aparecer *"You are full."* ou a comida sumir, e depois volta a tentar num tempo sorteado.
 - **Avançada**: todas as opções abaixo.
@@ -71,6 +72,7 @@ Uma regra avançada define:
 
 ## 📥 Como usar
 1. Baixe o `cebolao.exe` na página de [**Releases**](../../releases). Não precisa instalar nada.
+   Depois, para pegar as versões novas, é só clicar em **Atualizar** no programa.
 2. Coloque o exe numa pasta própria. Ele cria ali o `config.json` (suas configurações) e a pasta `imagens`.
 3. Abra o Medivia com seus personagens e depois abra o Cebolão.
 4. Clique em **Editar regiões...** para escolher as áreas a recortar.

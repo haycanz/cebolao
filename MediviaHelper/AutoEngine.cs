@@ -33,6 +33,8 @@ public sealed class AutoEngine : IDisposable
     readonly HashSet<(string RuleId, IntPtr Hwnd)> _noFoodWarned = new();
     // runas: personagem sem mana, esperando a mana encher (regra, janela)
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _charging = new();
+    // fazer food: parado por capacity baixa (regra, janela)
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _lowCap = new();
 
     /// <summary>Mensagem curta do que aconteceu (tecla enviada, janela minimizada...).</summary>
     public event Action<string>? Log;
@@ -96,6 +98,7 @@ public sealed class AutoEngine : IDisposable
         _busy.Clear();
         _noFoodWarned.Clear();
         _charging.Clear();
+        _lowCap.Clear();
         _runToken = ct;
         _refreshTargets = true;
         while (!ct.IsCancellationRequested)
@@ -154,6 +157,11 @@ public sealed class AutoEngine : IDisposable
                         if (shot == null) continue; // minimizada: não dá para ver a comida
                         if (FoodStep(r, t, shot, now)) break;
                         continue;
+                    }
+                    if (r.Kind == RuleKind.MakeFood)
+                    {
+                        StartMakeFoodStep(r, t, now);
+                        break;
                     }
                     if (r.Kind == RuleKind.Rune)
                     {
@@ -282,6 +290,55 @@ public sealed class AutoEngine : IDisposable
             {
                 _next[key] = Now() + 5000;
                 PostOnce($"[{r.Name}] erro ao ler a mana: {ex.Message}");
+            }
+        });
+    }
+
+    /// <summary>
+    /// Fazer food: lê a capacity na janela "Health"; abaixo do mínimo, não aperta e espera a capacity subir.
+    /// </summary>
+    void StartMakeFoodStep(KeyRule r, Target t, long now)
+    {
+        var key = (r.Id, t.Hwnd);
+        string name = ShortTitle(t.Title);
+        _next[key] = now + 1_000_000; // só volta quando este passo terminar
+        _busy[t.Hwnd] = Task.Run(async () =>
+        {
+            long Now() => _clock.ElapsedMilliseconds;
+            try
+            {
+                using var shot = Native.CaptureClient(t.Hwnd);
+                if (shot == null) { _next[key] = Now() + 3000; return; } // minimizada: não dá para ler
+                var cap = await ManaReader.ReadCapacityAsync(shot);
+                if (cap == null)
+                {
+                    _next[key] = Now() + 5000;
+                    PostOnce($"{name}  [{r.Name}]  NÃO fez food: não consegui ler a capacity. A janela \"Health\" precisa estar aberta no jogo.");
+                    return;
+                }
+                if (cap < r.MakeFoodMinCap)
+                {
+                    if (!_lowCap.GetValueOrDefault(key))
+                        Post($"{name}  [{r.Name}]  capacity {cap} abaixo de {r.MakeFoodMinCap}: parou de fazer food");
+                    _lowCap[key] = true;
+                    _next[key] = Now() + 3000;
+                    return;
+                }
+                if (_lowCap.GetValueOrDefault(key))
+                {
+                    _lowCap[key] = false;
+                    Post($"{name}  [{r.Name}]  capacity {cap}: voltando a fazer food");
+                }
+                if (_runToken.IsCancellationRequested) return;
+                await PressAsync(t.Hwnd, r.Key);
+                int delay = RandomDelay(r);
+                _next[key] = Now() + delay;
+                Post($"{HotkeyWriter.Label(r.Key)} (fazer food, capacity {cap}) → {name}  [{r.Name}]  próx. em {KeyRule.Sec(delay)} s");
+            }
+            catch (Exception ex)
+            {
+                _next[key] = Now() + 5000;
+                PostOnce($"[{r.Name}] erro ao ler a capacity: {ex.Message}");
             }
         });
     }

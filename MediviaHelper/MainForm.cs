@@ -184,6 +184,9 @@ public class MainForm : Form
         autoTop.Controls.Add(rulesBtn);
         autoTop.Controls.Add(clearLog);
         autoTop.Controls.Add(_toggleKeyBtn);
+        _updateBtn = new Button { Text = $"Atualizar (v{Updater.Text(Updater.Current)})", AutoSize = true, Margin = new Padding(10, 3, 3, 3) };
+        _updateBtn.Click += async (_, _) => await CheckForUpdate();
+        autoTop.Controls.Add(_updateBtn);
         autoTop.Controls.Add(_pauseHint);
         // ligar/desligar a automação em cada personagem
         _charPanel = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 2) };
@@ -959,6 +962,63 @@ public class MainForm : Form
         _status.Text = $"{chars} {(chars == 1 ? "personagem encontrado" : "personagens encontrados")} · " +
                        $"{regs} {(regs == 1 ? "região" : "regiões")} · " +
                        $"{wins} {(wins == 1 ? "janela aberta" : "janelas abertas")}";
+    }
+
+    Button _updateBtn = null!;
+
+    /// <summary>Procura a versão mais nova no GitHub e, se a pessoa quiser, baixa, troca o exe e abre de novo.</summary>
+    async Task CheckForUpdate()
+    {
+        string old = _updateBtn.Text;
+        _updateBtn.Enabled = false;
+        _updateBtn.Text = "Procurando versão nova...";
+        try
+        {
+            Updater.Release? latest;
+            try { latest = await Updater.GetLatestAsync(); }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Não consegui ver qual é a versão mais nova no GitHub (sem internet?).\n\n" + ex.Message,
+                    "Atualizar", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            var cur = Updater.Current;
+            if (latest == null || latest.Version <= cur)
+            {
+                MessageBox.Show(this, $"Você já está na versão mais recente ({Updater.Text(cur)}).", "Atualizar",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            // notas da release sem as marcações do GitHub (##, **, `)
+            var notes = System.Text.RegularExpressions.Regex.Replace(latest.Notes, @"(?m)^#+\s*", "").Replace("**", "").Replace("`", "").Replace("*", "").Trim();
+            if (notes.Length > 1500) notes = notes[..1500] + "...";
+            var ask = MessageBox.Show(this,
+                $"Tem versão nova: {Updater.Text(latest.Version)} (a sua é {Updater.Text(cur)}).\n\n{notes}\n\n" +
+                "Baixar e atualizar agora? O Cebolão vai fechar e abrir de novo sozinho (a automação fica desligada).",
+                "Atualizar", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (ask != DialogResult.Yes) return;
+
+            var dest = Updater.NewPath;
+            try
+            {
+                await Updater.DownloadAsync(latest, dest, new Progress<int>(p => _updateBtn.Text = $"Baixando... {p}%"));
+                Updater.Install(dest);
+            }
+            catch (Exception ex)
+            {
+                try { if (File.Exists(dest)) File.Delete(dest); } catch { }
+                MessageBox.Show(this, "Não consegui atualizar. O programa continua na versão de antes.\n\n" + ex.Message,
+                    "Atualizar", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            AddLog($"Atualizado para a versão {Updater.Text(latest.Version)}. Abrindo de novo...", fancy: true);
+            Updater.Restart();
+            Close();
+        }
+        finally
+        {
+            if (!IsDisposed) { _updateBtn.Enabled = true; _updateBtn.Text = old; }
+        }
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)

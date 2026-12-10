@@ -89,5 +89,33 @@ internal static class ManaReader
     static bool Near(Color p, Color q, int tol) =>
         Math.Abs(p.R - q.R) <= tol && Math.Abs(p.G - q.G) <= tol && Math.Abs(p.B - q.B) <= tol;
 
+    // linha "Capacity: 355", a partir do canto de cima/esquerda do título "Health"
+    static readonly Rectangle CapacityStrip = new(-22, 74, 320, 22);
+    // a faixa só tem a linha da capacity: vale o último número dela ("Capacity: 355" ou só "355")
+    static readonly Regex CapacityText = new(@"(\d[\d.,]*)\D*$", RegexOptions.Compiled);
+
+    /// <summary>Capacidade do personagem ("Capacity: 355" na janela Health), ou null se não der para ler.</summary>
+    public static async Task<int?> ReadCapacityAsync(Bitmap shot)
+    {
+        if (ImageFinder.Load(AnchorPath) is not { } finder) return null;
+        if (finder.Find(shot) is not { } a) return null;
+        var strip = new Rectangle(a.X + CapacityStrip.X, a.Y + CapacityStrip.Y, CapacityStrip.Width, CapacityStrip.Height);
+        // duas leituras precisam concordar (o leitor às vezes erra um número)
+        int? first = null;
+        foreach (var (white, scale) in new[] { (true, 2), (false, 2), (true, 3), (false, 3) })
+        {
+            foreach (var line in await Ocr.ReadAsync(shot, strip, white, scale))
+            {
+                var m = CapacityText.Match(line.Text);
+                if (!m.Success) continue;
+                var digits = m.Groups[1].Value.Split('.', ',')[0]; // "355.5" → 355
+                if (!int.TryParse(Digits(digits), out int cap)) continue;
+                if (first == cap) return cap;
+                first ??= cap;
+            }
+        }
+        return null;
+    }
+
     static string Digits(string s) => new(s.Where(char.IsDigit).ToArray());
 }
