@@ -410,7 +410,7 @@ public sealed class AutoEngine : IDisposable
         }
         _noFoodWarned.Remove(key);
         var f = ImageFinder.Load(hit)!;
-        var c = new Point(at.X + f.Width / 2, at.Y + f.Height / 2);
+        var c = new Point(at.X + f.KeyCenter.X, at.Y + f.KeyCenter.Y); // meio do desenho da comida
         Click(t.Hwnd, true, c);
         _busy[t.Hwnd] = Task.Delay(150);
         int delay = RandomDelay(r);

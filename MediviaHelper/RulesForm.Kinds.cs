@@ -641,7 +641,7 @@ public partial class RulesForm
     {
         var (hit, at, _) = ImageFinder.FindAny(r.FoodImages, shot, r.FoodRect);
         if (hit == null || ImageFinder.Load(hit) is not { } f) return null;
-        return (hit, new Point(at.X + f.Width / 2, at.Y + f.Height / 2));
+        return (hit, new Point(at.X + f.KeyCenter.X, at.Y + f.KeyCenter.Y));
     }
 
     void TestFood(KeyRule r)

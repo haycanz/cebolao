@@ -27,7 +27,13 @@ public sealed class ImageFinder
     {
         _keys = keys; _dark = dark; Width = w; Height = h;
         KeyCenter = new Point((int)Math.Round(keys.Average(k => k.Item1)), (int)Math.Round(keys.Average(k => k.Item2)));
+        var xs = keys.Select(k => k.Item1).Concat(dark.Select(d => d.Item1)).ToList();
+        var ys = keys.Select(k => k.Item2).Concat(dark.Select(d => d.Item2)).ToList();
+        Drawn = Rectangle.FromLTRB(xs.Min(), ys.Min(), xs.Max() + 1, ys.Max() + 1);
     }
+
+    /// <summary>Parte da imagem que é comparada (o desenho), sem a sobra de fundo em volta do recorte.</summary>
+    public Rectangle Drawn { get; }
 
     /// <summary>Centro dos pixels comparados (o meio do desenho do item, não do recorte).</summary>
     public Point KeyCenter { get; }
@@ -181,15 +187,16 @@ public sealed class ImageFinder
     {
         var full = new Rectangle(0, 0, shot.Width, shot.Height);
         var search = area is { } a ? Rectangle.Intersect(a, full) : full;
-        if (search.Width < Width || search.Height < Height) yield break;
+        // só o desenho precisa caber na área: a sobra de fundo do recorte pode ficar para fora (ou até fora do print)
+        if (search.Width < Drawn.Width || search.Height < Drawn.Height) yield break;
 
         var (px, stride) = Pixels(shot);
 
         var k0 = _keys[0];
         int allowedMiss = (int)Math.Floor((_keys.Length + _dark.Length) * (1 - minMatch));
-        for (int y = search.Top; y <= search.Bottom - Height; y++)
+        for (int y = search.Top - Drawn.Top; y <= search.Bottom - Drawn.Bottom; y++)
         {
-            for (int x = search.Left; x <= search.Right - Width; x++)
+            for (int x = search.Left - Drawn.Left; x <= search.Right - Drawn.Right; x++)
             {
                 // filtro rápido: o primeiro pixel das letras precisa bater
                 if (!Near(px[(y + k0.Dy) * stride + x + k0.Dx], k0.R, k0.G, k0.B, tolerance)) continue;
