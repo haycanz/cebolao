@@ -174,7 +174,7 @@ public class MainForm : Form
         autoTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         autoTable.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var autoTop = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = Padding.Empty, Dock = DockStyle.Fill };
-        var rulesBtn = new Button { Text = "Configurar teclas...", AutoSize = true };
+        var rulesBtn = new Button { Text = "Configurar", AutoSize = true };
         rulesBtn.Click += (_, _) => EditRules();
         _pauseHint = new Label { Text = "", AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(6, 8, 3, 3) };
         var clearLog = new Button { Text = "Limpar log", AutoSize = true, Margin = new Padding(10, 3, 3, 3) };

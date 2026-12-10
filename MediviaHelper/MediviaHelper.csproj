@@ -2,7 +2,8 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- versão do Windows 10 na TFM: libera o leitor de texto (OCR) do Windows, usado para ler as hotkeys do Ctrl+K -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -16,6 +17,8 @@
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
     <!-- imagens prontas para o bloqueio: vão dentro do exe e são copiadas para a pasta "imagens" ao abrir -->
     <EmbeddedResource Include="imagens\*.png" LogicalName="imagens/%(Filename)%(Extension)" />
+    <!-- imagens das runas (só para mostrar na janela de teclas) -->
+    <EmbeddedResource Include="runas\*.png" LogicalName="runas/%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

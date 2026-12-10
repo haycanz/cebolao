@@ -20,7 +20,7 @@ public sealed class AutoEngine : IDisposable
     Task? _loop;
     readonly Random _rng = new();
     // próximo instante (ms do relógio) em que cada regra pode disparar em cada janela
-    readonly Dictionary<(string RuleId, IntPtr Hwnd), long> _next = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), long> _next = new();
     readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     List<Target> _targets = new();
     long _targetsAt;
@@ -29,6 +29,10 @@ public sealed class AutoEngine : IDisposable
     readonly Dictionary<IntPtr, Task> _busy = new();
     CancellationToken _runToken;
     bool _refreshTargets = true; // força procurar as janelas no próximo ciclo
+    // comida: já avisou que não achou comida (para não repetir a mensagem)
+    readonly HashSet<(string RuleId, IntPtr Hwnd)> _noFoodWarned = new();
+    // runas: personagem sem mana, esperando a mana encher (regra, janela)
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _charging = new();
 
     /// <summary>Mensagem curta do que aconteceu (tecla enviada, janela minimizada...).</summary>
     public event Action<string>? Log;
@@ -90,6 +94,8 @@ public sealed class AutoEngine : IDisposable
     {
         _next.Clear(); // ao ligar, cada regra começa do zero
         _busy.Clear();
+        _noFoodWarned.Clear();
+        _charging.Clear();
         _runToken = ct;
         _refreshTargets = true;
         while (!ct.IsCancellationRequested)
@@ -136,13 +142,25 @@ public sealed class AutoEngine : IDisposable
             if (mine.Count == 0) continue;
 
             // só tira print se alguma regra de cor está pronta para disparar
-            bool needShot = mine.Any(r => (r.Trigger != TriggerKind.Always || r.HasBlockImage || r.HasRequire) && Ready(r, t, now));
+            bool needShot = mine.Any(r => (r.Kind == RuleKind.Food || (r.Kind != RuleKind.Rune && (r.Trigger != TriggerKind.Always || r.HasBlockImage || r.HasRequire))) && Ready(r, t, now));
             Bitmap? shot = needShot ? Native.CaptureClient(t.Hwnd) : null;
             try
             {
                 foreach (var r in mine)
                 {
                     if (!Ready(r, t, now)) continue;
+                    if (r.Kind == RuleKind.Food)
+                    {
+                        if (shot == null) continue; // minimizada: não dá para ver a comida
+                        if (FoodStep(r, t, shot, now)) break;
+                        continue;
+                    }
+                    if (r.Kind == RuleKind.Rune)
+                    {
+                        // primeiro confere a hotkey no Ctrl+K; depois lê a mana e só então aperta
+                        if (RuneReady(r, t, now)) StartRuneStep(r, t, now);
+                        break;
+                    }
                     Point? found = null;
                     if (r.Trigger != TriggerKind.Always)
                     {
@@ -182,6 +200,129 @@ public sealed class AutoEngine : IDisposable
             }
             finally { shot?.Dispose(); }
         }
+    }
+
+    /// <summary>
+    /// Runas: só na primeira vez (desde que o programa abriu) em cada personagem, confere no Ctrl+K se a hotkey tem
+    /// as palavras da runa, e arruma se não tiver. Se já foi conferida (pelo botão da janela de teclas ou numa vez
+    /// anterior), não confere de novo. Enquanto confere, nada mais é enviado para a janela.
+    /// </summary>
+    bool RuneReady(KeyRule r, Target t, long now)
+    {
+        var rune = Runes.Find(r.RuneId);
+        if (rune == null) { _next[(r.Id, t.Hwnd)] = now + 60_000; PostOnce($"[{r.Name}] nenhuma runa escolhida"); return false; }
+        if (HotkeyWriter.IsDone(t.Title, r.Key, rune.Words)) return true;
+        var key = (r.Id, t.Hwnd);
+        string name = ShortTitle(t.Title);
+        Post($"{name}  [{r.Name}]  conferindo a hotkey {HotkeyWriter.Label(r.Key)} no Ctrl+K (só desta vez)...");
+        _next[key] = now + 1_000_000; // só volta quando a conferência terminar
+        _busy[t.Hwnd] = Task.Run(async () =>
+        {
+            var res = await HotkeyWriter.EnsureAsync(t.Hwnd, r.Key, rune.Words, _runToken);
+            if (_runToken.IsCancellationRequested) { _next[key] = 0; return; } // desligou no meio: confere na próxima vez
+            HotkeyWriter.MarkDone(t.Title, r.Key, rune.Words); // não confere de novo, deu certo ou não
+            _next[key] = _clock.ElapsedMilliseconds + 800; // dá um respiro antes da primeira runa
+            Post(res.Ok ? $"{name}  [{r.Name}]  {res.Message}"
+                        : $"{name}  [{r.Name}]  ATENÇÃO: {res.Message}. Não vai conferir de novo; confira a hotkey no jogo.");
+        });
+        return false;
+    }
+
+    /// <summary>
+    /// Runas: lê a mana na janela "Health". Com mana para a runa, aperta a hotkey; quando a mana fica abaixo do
+    /// custo da runa, para e espera a mana encher TODA antes de voltar a fazer runas.
+    /// </summary>
+    void StartRuneStep(KeyRule r, Target t, long now)
+    {
+        var key = (r.Id, t.Hwnd);
+        var rune = Runes.Find(r.RuneId);
+        int cost = r.RuneCost;
+        string name = ShortTitle(t.Title);
+        _next[key] = now + 1_000_000; // só volta quando este passo terminar
+        _busy[t.Hwnd] = Task.Run(async () =>
+        {
+            long Now() => _clock.ElapsedMilliseconds;
+            try
+            {
+                if (rune == null || cost <= 0)
+                {
+                    _next[key] = Now() + 60_000;
+                    PostOnce($"[{r.Name}] NÃO fez runa: falta dizer quanto de mana a runa gasta (campo \"Mana por runa\").");
+                    return;
+                }
+                using var shot = Native.CaptureClient(t.Hwnd);
+                if (shot == null) { _next[key] = Now() + 3000; return; } // minimizada: não dá para ler a mana
+                var mana = await ManaReader.ReadAsync(shot);
+                if (mana == null)
+                {
+                    _next[key] = Now() + 5000;
+                    PostOnce($"{name}  [{r.Name}]  NÃO fez runa: não consegui ler a mana. A janela \"Health\" precisa estar aberta no jogo.");
+                    return;
+                }
+                if (_charging.GetValueOrDefault(key))
+                {
+                    if (!mana.Full) { _next[key] = Now() + 2000; return; } // ainda enchendo
+                    _charging[key] = false;
+                    Post($"{name}  [{r.Name}]  mana cheia ({mana.Current} / {mana.Max}): voltando a fazer runas");
+                }
+                if (mana.Current < cost)
+                {
+                    _charging[key] = true;
+                    _next[key] = Now() + 2000;
+                    Post($"{name}  [{r.Name}]  mana {mana.Current} / {mana.Max} abaixo de {cost}: parou, esperando a mana encher");
+                    return;
+                }
+                if (_runToken.IsCancellationRequested) return;
+                await PressAsync(t.Hwnd, r.Key);
+                int delay = RandomDelay(r);
+                _next[key] = Now() + delay;
+                Post($"{HotkeyWriter.Label(r.Key)} (runa {rune.Name}, mana {mana.Current} / {mana.Max}) → {name}  [{r.Name}]  próx. em {KeyRule.Sec(delay)} s");
+            }
+            catch (Exception ex)
+            {
+                _next[key] = Now() + 5000;
+                PostOnce($"[{r.Name}] erro ao ler a mana: {ex.Message}");
+            }
+        });
+    }
+
+    /// <summary>Caminho da imagem "You are full." que vem com o programa.</summary>
+    public static string FullImagePath => Path.Combine(AppContext.BaseDirectory, "imagens", "you are full.png");
+
+    /// <summary>
+    /// Comida: se "You are full." estiver na tela, ou a comida não estiver na área, para e volta num tempo sorteado.
+    /// Senão clica com o botão direito em cima da comida. Devolve true se clicou.
+    /// </summary>
+    bool FoodStep(KeyRule r, Target t, Bitmap shot, long now)
+    {
+        var key = (r.Id, t.Hwnd);
+        string name = ShortTitle(t.Title);
+        int Pause() => _rng.Next(Math.Max(0, Math.Min(r.FoodPauseMinMs, r.FoodPauseMaxMs)), Math.Max(r.FoodPauseMinMs, r.FoodPauseMaxMs) + 1);
+        if (ImageFinder.Load(FullImagePath)?.Find(shot) is not null)
+        {
+            int p = Pause();
+            _next[key] = now + p;
+            Post($"\"You are full.\" na tela → {name}  [{r.Name}]  parou de comer, volta em {KeyRule.Sec(p)} s");
+            return false;
+        }
+        var (hit, at, bad) = ImageFinder.FindAny(r.FoodImages, shot, r.FoodRect);
+        foreach (var b in bad) PostOnce($"[{r.Name}] não consegui abrir a imagem da comida: {b}");
+        if (hit == null)
+        {
+            int p = Pause();
+            _next[key] = now + p;
+            if (_noFoodWarned.Add(key)) Post($"{name}  [{r.Name}]  nenhuma comida na área, volta a procurar em {KeyRule.Sec(p)} s");
+            return false;
+        }
+        _noFoodWarned.Remove(key);
+        var f = ImageFinder.Load(hit)!;
+        var c = new Point(at.X + f.Width / 2, at.Y + f.Height / 2);
+        Click(t.Hwnd, true, c);
+        _busy[t.Hwnd] = Task.Delay(150);
+        int delay = RandomDelay(r);
+        _next[key] = now + delay;
+        Post($"comer \"{Path.GetFileNameWithoutExtension(hit)}\" (clique dir. em {c.X},{c.Y}) → {name}  [{r.Name}]  próx. em {KeyRule.Sec(delay)} s");
+        return true;
     }
 
     bool Ready(KeyRule r, Target t, long now) =>

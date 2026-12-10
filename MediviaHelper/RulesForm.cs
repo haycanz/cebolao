@@ -1,7 +1,7 @@
 namespace MediviaHelper;
 
 /// <summary>Edita a lista de teclas automáticas (regras).</summary>
-public class RulesForm : Form
+public partial class RulesForm : Form
 {
     public List<KeyRule> Rules { get; }
 
@@ -70,8 +70,8 @@ public class RulesForm : Form
         if (AppIcon.Value != null) Icon = AppIcon.Value;
         Font = new Font("Segoe UI", 9f);
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(900, 1060);
-        MinimumSize = new Size(800, 700);
+        ClientSize = new Size(1000, 1000);
+        MinimumSize = new Size(860, 700);
 
         // ----- esquerda: lista -----
         var left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(8) };
@@ -90,7 +90,8 @@ public class RulesForm : Form
         left.Controls.Add(_list);
         var listBtns = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
         Button B(string t, Action a) { var b = new Button { Text = t, AutoSize = true }; b.Click += (_, _) => a(); listBtns.Controls.Add(b); return b; }
-        B("Adicionar", AddRule);
+        var add = B("+ Nova regra...", AddRule);
+        add.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
         B("Duplicar", DuplicateRule);
         B("Remover", RemoveRule);
         B("▲", () => MoveRule(-1));
@@ -98,7 +99,24 @@ public class RulesForm : Form
         left.Controls.Add(listBtns);
 
         // ----- direita: edição -----
-        var side = _side = new TableLayoutPanel { Dock = DockStyle.Right, Width = 420, Padding = new Padding(8), ColumnCount = 2, AutoScroll = true };
+        // cabeçalho (vale para todos os tipos): tipo, nome, ativa, personagem
+        var header = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(8, 8, 8, 0), ColumnCount = 2 };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 135));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        int hrow = 0;
+        void HRow(string label, Control c)
+        {
+            var l = new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left };
+            header.Controls.Add(l, 0, hrow);
+            header.Controls.Add(c, 1, hrow);
+            _rowLabels[c] = l;
+            hrow++;
+        }
+        _kindTitle = new Label { AutoSize = true, Font = new Font("Segoe UI", 11f, FontStyle.Bold), Margin = new Padding(3, 0, 3, 6) };
+        header.Controls.Add(_kindTitle, 0, hrow); header.SetColumnSpan(_kindTitle, 2); hrow++;
+
+        // painel "Avançada": todas as opções (regras antigas)
+        var side = _side = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(8), ColumnCount = 2, AutoScroll = true, Visible = false };
         side.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 135));
         side.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         int row = 0;
@@ -114,20 +132,20 @@ public class RulesForm : Form
 
         _name = new TextBox { Dock = DockStyle.Fill };
         _name.TextChanged += (_, _) => Edit(r => r.Name = _name.Text);
-        Row("Nome:", _name);
+        HRow("Nome:", _name);
 
         _enabled = new CheckBox { Text = "Ativa", AutoSize = true };
         _enabled.CheckedChanged += (_, _) => Edit(r => r.Enabled = _enabled.Checked);
-        Row("", _enabled);
+        HRow("", _enabled);
 
         _window = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
         _window.SelectedIndexChanged += (_, _) => { Edit(r => r.WindowTitle = _window.SelectedIndex <= 0 ? "" : (string)_window.SelectedItem!); UpdateReadFrom(); };
-        Row("Personagem:", _window);
+        HRow("Personagem:", _window);
 
         // de qual janela ler a cor / testar quando a regra vale para todos os personagens
         _readFrom = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
         _readFrom.SelectedIndexChanged += (_, _) => { if (!_suppress) UpdateLive(); };
-        Row("Ler/testar no:", _readFrom);
+        HRow("Ler/testar no:", _readFrom);
 
         _action = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
         _action.Items.AddRange(ActionNames);
@@ -343,16 +361,39 @@ public class RulesForm : Form
 
         var liveRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         _liveSwatch = new Panel { Size = new Size(28, 20), BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(3, 4, 4, 3) };
-        _live = new Label { AutoSize = true, MaximumSize = new Size(225, 0), Margin = new Padding(0, 6, 0, 0) };
+        _live = new Label { AutoSize = true, MaximumSize = new Size(380, 0), Margin = new Padding(0, 6, 0, 0) };
         liveRow.Controls.Add(_liveSwatch);
         liveRow.Controls.Add(_live);
-        Row("Agora:", liveRow);
 
         _colorControls = new Control[] { _where, _pick, _px, _py, _pickSearch, _minMatches, _colors, _addCurrent, _addFromShot, _removeColor, _hex, _tol };
 
-        var test = new Button { Text = "Testar ação agora (envia 1 vez)", AutoSize = true, Margin = new Padding(3, 12, 3, 3) };
-        test.Click += (_, _) => TestKey();
-        Full(test);
+        _test = new Button { Text = "Testar ação agora (envia 1 vez)", AutoSize = true, Margin = new Padding(3, 8, 3, 3) };
+        _test.Click += (_, _) => TestKey();
+
+        // rodapé do painel da direita (vale para todos os tipos): o que acontece agora + testar
+        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(8, 4, 8, 4), ColumnCount = 2 };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 60));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.Controls.Add(new Label { Text = "Agora:", AutoSize = true, Margin = new Padding(3, 8, 3, 0), Font = new Font("Segoe UI", 9f, FontStyle.Bold) }, 0, 0);
+        footer.Controls.Add(liveRow, 1, 0);
+        footer.Controls.Add(_test, 1, 1);
+
+        // tipos simples: cada um com só as opções dele
+        _timedPanel = BuildTimedPanel();
+        _pixelPanel = BuildPixelPanel();
+        _runePanel = BuildRunePanel();
+        _foodPanel = BuildFoodPanel();
+        _makeFoodPanel = BuildMakeFoodPanel();
+        _host = new Panel { Dock = DockStyle.Fill };
+        _host.Controls.AddRange(new Control[] { side, _timedPanel, _pixelPanel, _runePanel, _foodPanel, _makeFoodPanel });
+
+        var right = new TableLayoutPanel { Dock = DockStyle.Right, Width = 490, ColumnCount = 1, RowCount = 3 };
+        right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        right.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        right.Controls.Add(header, 0, 0);
+        right.Controls.Add(_host, 0, 1);
+        right.Controls.Add(footer, 0, 2);
 
         // Salvar/Cancelar numa barra fixa no rodapé (sempre visível, mesmo se o painel rolar)
         var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Bottom, Padding = new Padding(8, 6, 8, 8) };
@@ -362,7 +403,7 @@ public class RulesForm : Form
         CancelButton = cancel;
 
         Controls.Add(left);
-        Controls.Add(side);
+        Controls.Add(right);
         Controls.Add(buttons);
         // aviso: enquanto esta janela está aberta a automação não roda, e nada vale até salvar
         Controls.Add(new Label
@@ -462,6 +503,8 @@ public class RulesForm : Form
         UpdateRequireControls();
         UpdateReadFrom();
         _live.Text = "";
+        _note = "";
+        ShowKind(r);
         UpdateColorEnabled();
         UpdateLive();
     }
@@ -793,7 +836,9 @@ public class RulesForm : Form
 
     void AddRule()
     {
-        var r = new KeyRule { Name = $"Tecla {Rules.Count + 1}" };
+        using var dlg = new NewRuleForm();
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        var r = NewRule(dlg.Chosen);
         Rules.Add(r);
         RefreshList();
         ShowRule(r);
@@ -882,6 +927,7 @@ public class RulesForm : Form
     void TestKey()
     {
         if (Selected is not { } r) return;
+        if (r.Kind == RuleKind.Food) { TestFood(r); return; }
         var t = TargetFor(r);
         if (t == null)
         {
@@ -1064,6 +1110,7 @@ public class RulesForm : Form
     /// <summary>Mostra a cor atual do pixel no jogo e se a regra dispararia agora.</summary>
     void UpdateLive()
     {
+        if (Selected is { Kind: RuleKind.Timed or RuleKind.Rune or RuleKind.Food or RuleKind.MakeFood } k) { UpdateLiveKind(k); return; }
         if (Selected is not { } r || (r.Trigger == TriggerKind.Always && !r.HasBlockImage && !r.HasRequire))
         {
             _liveSwatch.Visible = false;

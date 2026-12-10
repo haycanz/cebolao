@@ -176,6 +176,10 @@ internal static class Native
     public static bool PostKeyDown(IntPtr hWnd, Keys k) => PostMessage(hWnd, WM_KEYDOWN, (IntPtr)(int)k, KeyLParam(k, false));
     public static bool PostKeyUp(IntPtr hWnd, Keys k) => PostMessage(hWnd, WM_KEYUP, (IntPtr)(int)k, KeyLParam(k, true));
 
+    const int WM_CHAR = 0x102;
+    /// <summary>Digita um caractere num campo de texto do jogo (só o texto, sem apertar a tecla).</summary>
+    public static bool PostChar(IntPtr hWnd, char c) => PostMessage(hWnd, WM_CHAR, (IntPtr)c, (IntPtr)1);
+
     // ---------- Clique do mouse numa janela (mensagem de mouse, sem mexer no cursor real) ----------
     const int WM_MOUSEMOVE = 0x200, WM_LBUTTONUP = 0x202, WM_RBUTTONDOWN = 0x204, WM_RBUTTONUP = 0x205;
     public const int MK_LBUTTON = 0x1, MK_RBUTTON = 0x2;

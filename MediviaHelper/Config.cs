@@ -48,6 +48,23 @@ public enum TriggerKind
     ColorPresent,
 }
 
+/// <summary>Tipo da regra: cada tipo mostra só as opções dele na janela de teclas.</summary>
+public enum RuleKind
+{
+    /// <summary>Todas as opções (regras de versões antigas ficam assim).</summary>
+    Advanced,
+    /// <summary>Aperta uma tecla de tempo em tempo.</summary>
+    Timed,
+    /// <summary>Quando a cor de um pixel aparece/some, aperta uma tecla ou clica no pixel.</summary>
+    Pixel,
+    /// <summary>Faz runas: confere o texto da hotkey no Ctrl+K e aperta a hotkey de tempo em tempo.</summary>
+    Rune,
+    /// <summary>Come: clica com o botão direito na comida até aparecer "You are full." ou a comida sumir.</summary>
+    Food,
+    /// <summary>Faz food: aperta a hotkey de fazer comida de tempo em tempo.</summary>
+    MakeFood,
+}
+
 /// <summary>O que a regra faz quando dispara.</summary>
 public enum ActionKind
 {
@@ -65,6 +82,29 @@ public class KeyRule
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "Nova tecla";
     public bool Enabled { get; set; } = true;
+    /// <summary>Tipo da regra. Configs antigas não têm: ficam como "Avançada" (todas as opções, como antes).</summary>
+    public RuleKind Kind { get; set; } = RuleKind.Advanced;
+    /// <summary>Tipo Runa: qual runa (Id de <see cref="Runes"/>). A hotkey é <see cref="Key"/>.</summary>
+    public string RuneId { get; set; } = "uh";
+    /// <summary>Tipo Runa: mana gasta por runa. 0 = usa o valor padrão da runa.</summary>
+    public int RuneMana { get; set; }
+
+    /// <summary>Mana gasta por runa (a escolhida na regra ou a padrão da runa).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int RuneCost => RuneMana > 0 ? RuneMana : Runes.Find(RuneId)?.Mana ?? 0;
+    /// <summary>Tipo Comida: imagens da comida (qualquer uma serve).</summary>
+    public List<string> FoodImages { get; set; } = new();
+    /// <summary>Tipo Comida: área onde procurar a comida (ex.: a mochila).</summary>
+    public int FoodX { get; set; }
+    public int FoodY { get; set; }
+    public int FoodW { get; set; } = 200;
+    public int FoodH { get; set; } = 150;
+    /// <summary>Tipo Comida: depois de "You are full." (ou sem comida), volta a tentar num tempo sorteado entre estes.</summary>
+    public int FoodPauseMinMs { get; set; } = 120_000;
+    public int FoodPauseMaxMs { get; set; } = 240_000;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Rectangle FoodRect => new(FoodX, FoodY, Math.Max(1, FoodW), Math.Max(1, FoodH));
     /// <summary>Título da janela (personagem). Vazio = todas as janelas encontradas.</summary>
     public string WindowTitle { get; set; } = "";
     /// <summary>Nome da tecla (enum <see cref="Keys"/>), ex.: "F1".</summary>
@@ -153,6 +193,7 @@ public class KeyRule
         c.ExtraColors = new List<string>(ExtraColors);
         c.RequireColors = new List<string>(RequireColors);
         c.BlockImages = new List<string>(BlockImages);
+        c.FoodImages = new List<string>(FoodImages);
         return c;
     }
 
@@ -218,6 +259,24 @@ public class KeyRule
 
     public override string ToString()
     {
+        string off = Enabled ? "" : "(off) ";
+        string every = $"a cada {Sec(MinDelayMs)}-{Sec(MaxDelayMs)} s";
+        switch (Kind)
+        {
+            case RuleKind.Timed:
+                return $"{off}{Name}: {Key} {every}";
+            case RuleKind.MakeFood:
+                return $"{off}{Name}: fazer food na hotkey {HotkeyWriter.Label(Key)}, {every}";
+            case RuleKind.Rune:
+                var rune = Runes.Find(RuneId);
+                return $"{off}{Name}: runa {rune?.Name ?? "?"} na hotkey {Key} (\"{rune?.Words ?? "?"}\", {RuneCost} de mana), {every} enquanto tiver mana";
+            case RuleKind.Food:
+                return $"{off}{Name}: comer ({(FoodImages.Count == 1 ? "1 imagem" : $"{FoodImages.Count} imagens")}) na área {FoodX},{FoodY} {FoodW}x{FoodH}, " +
+                       $"clique {every}, volta em {Sec(FoodPauseMinMs)}-{Sec(FoodPauseMaxMs)} s";
+            case RuleKind.Pixel:
+                string what = Action == ActionKind.Key ? Key : Action == ActionKind.RightClick ? "clique dir. no pixel" : "clique esq. no pixel";
+                return $"{off}{Name}: {what} quando a cor {(Trigger == TriggerKind.ColorMissing ? "SUMIR" : "APARECER")} em ({PixelX},{PixelY}), {every}";
+        }
         string cond = Trigger switch
         {
             TriggerKind.ColorMissing => $"se {ColorsText} sumir {WhereText}",

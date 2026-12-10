@@ -25,7 +25,19 @@ texto que aparece no jogo).
 - Se o cliente do jogo for fechado e aberto de novo, as janelinhas se reconectam sozinhas.
 
 ### ⌨️ Teclas e cliques automáticos
-Você monta regras e liga a automação por personagem. Cada regra define:
+Você monta regras e liga a automação por personagem. Ao criar uma regra, você escolhe o tipo, e a janela só mostra as opções daquele tipo:
+- **Apertar tecla de tempo em tempo**, com um tempo sorteado entre um mínimo e um máximo.
+- **Fazer runas**: você escolhe a hotkey e a runa (UH, SD, GFB, Explosive, Explosion, Magic Wall, Destroy Field). Antes da primeira runa,
+  o Cebolão abre o Ctrl+K, lê o texto da hotkey e, só se estiver diferente, troca o texto, marca *Send automatically* e dá Ok.
+  Depois ele lê a mana na janela *Health* do jogo (a barrinha azul) e aperta a hotkey enquanto houver mana para a runa
+  (UH 80, SD 180, GFB 110, Explosive 1050, Explosion 145, Magic Wall 250, Destroy Field 60; dá para mudar). Quando a mana fica abaixo disso,
+  ele para e espera a mana encher toda antes de voltar. A leitura usa o leitor de texto (OCR) que já vem no Windows 10/11.
+- **Fazer food**: aperta a hotkey de fazer food (escolhida numa lista), com um tempo sorteado entre um mínimo e um máximo.
+- **Comer food**: você adiciona as imagens da comida e escolhe a área (ex.: a mochila). O Cebolão clica com o botão direito na comida até
+  aparecer *"You are full."* ou a comida sumir, e depois volta a tentar num tempo sorteado.
+- **Avançada**: todas as opções abaixo.
+
+Uma regra avançada define:
 - **O que fazer:** apertar uma tecla, dar clique esquerdo ou dar clique direito. Pode repetir um número sorteado de vezes.
 - **Quando fazer:**
   - **sempre**, a cada intervalo;
@@ -62,7 +74,7 @@ Você monta regras e liga a automação por personagem. Cada regra define:
 2. Coloque o exe numa pasta própria. Ele cria ali o `config.json` (suas configurações) e a pasta `imagens`.
 3. Abra o Medivia com seus personagens e depois abra o Cebolão.
 4. Clique em **Editar regiões...** para escolher as áreas a recortar.
-5. Se quiser automação, clique em **Configurar teclas...** e marque os personagens em que ela deve rodar.
+5. Se quiser automação, clique em **Configurar** e marque os personagens em que ela deve rodar.
 
 > ⚠️ Usar automação pode ir contra as regras do servidor. Use por sua conta e risco.
 
@@ -81,6 +93,6 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true
 ```
 
-O exe fica em `MediviaHelper\bin\Release\net10.0-windows\win-x64\publish\`.
+O exe fica em `MediviaHelper\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\`.
 
 Feito em C# com Windows Forms.
