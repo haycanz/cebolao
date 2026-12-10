@@ -206,7 +206,21 @@ public class MainForm : Form
         _engine.Log += AddLog;
 
         _status = new Label { AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(3, 6, 3, 0) };
-        root.Controls.Add(_status);
+        // aviso de versão nova no rodapé (escondido até achar uma versão mais nova no GitHub); clicar atualiza
+        _updateNotice = new Label
+        {
+            AutoSize = true, Visible = false, Cursor = Cursors.Hand, Margin = new Padding(12, 6, 3, 0),
+            Font = new Font("Segoe UI", 9f, FontStyle.Bold | FontStyle.Underline),
+        };
+        _updateNotice.Click += async (_, _) => await CheckForUpdate();
+        var footer = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Dock = DockStyle.Fill, Margin = Padding.Empty };
+        footer.Controls.Add(_status);
+        footer.Controls.Add(_updateNotice);
+        root.Controls.Add(footer);
+        // procura versão nova ao abrir e depois a cada 3 horas (sem avisar nada se estiver sem internet)
+        var updateTimer = new System.Windows.Forms.Timer { Interval = 3 * 60 * 60 * 1000 };
+        updateTimer.Tick += async (_, _) => await CheckUpdateQuietly();
+        Load += async (_, _) => { updateTimer.Start(); await CheckUpdateQuietly(); };
 
         Controls.Add(root);
 
@@ -965,11 +979,34 @@ public class MainForm : Form
     }
 
     Button _updateBtn = null!;
+    Label _updateNotice = null!;
+
+    /// <summary>Vê no GitHub se tem versão nova e, se tiver, mostra o aviso no rodapé. Erros (sem internet) são ignorados.</summary>
+    async Task CheckUpdateQuietly()
+    {
+        try
+        {
+            var latest = await Updater.GetLatestAsync();
+            if (IsDisposed) return;
+            bool newer = latest != null && latest.Version > Updater.Current;
+            _updateNotice.Visible = newer;
+            if (newer)
+            {
+                _updateNotice.Text = $"Programa desatualizado: tem a versão {Updater.Text(latest!.Version)} (a sua é {Updater.Text(Updater.Current)}). Clique aqui ou em Atualizar.";
+                _updateNotice.ForeColor = Theme.Bad;
+                _updateBtn.Text = $"Atualizar para v{Updater.Text(latest.Version)}";
+                _updateBtnText = _updateBtn.Text;
+            }
+        }
+        catch { } // sem internet / GitHub fora: tenta de novo mais tarde
+    }
+
+    string? _updateBtnText;
 
     /// <summary>Procura a versão mais nova no GitHub e, se a pessoa quiser, baixa, troca o exe e abre de novo.</summary>
     async Task CheckForUpdate()
     {
-        string old = _updateBtn.Text;
+        string old = _updateBtnText ?? _updateBtn.Text;
         _updateBtn.Enabled = false;
         _updateBtn.Text = "Procurando versão nova...";
         try
