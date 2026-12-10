@@ -370,7 +370,9 @@ public partial class RulesForm
                 r.Name = "Comer food";
                 r.Trigger = TriggerKind.Always; r.Action = ActionKind.RightClick;
                 r.MinDelayMs = 1000; r.MaxDelayMs = 2500;
-                foreach (var f in new[] { "ham.png", "maca.png", "meat.png" })
+                // comidas que vêm com o programa: 1 unidade e os montinhos de 2, 3, 4, 5 e 10
+                foreach (var f in new[] { "ham", "maca", "meat" }
+                    .SelectMany(n => new[] { "", "_dois", "_tres", "_quatro", "_cinco", "_dez" }.Select(s => n + s + ".png")))
                 {
                     var path = Path.Combine(ImagesDir, f);
                     if (File.Exists(path)) r.FoodImages.Add(path);

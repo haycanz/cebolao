@@ -119,17 +119,42 @@ public sealed class ImageFinder
         if (freq.Count == 0) return false;
         int bq = freq.MaxBy(kv => kv.Value).Key;
         int br = ((bq >> 8) & 15) * 16 + 8, bg = ((bq >> 4) & 15) * 16 + 8, bb = (bq & 15) * 16 + 8;
+        var number = StackNumberBox(img, opaque);
         int colored = 0;
         for (int y = 0; y < img.Height; y++)
             for (int x = 0; x < img.Width; x++)
             {
-                if (!opaque[x, y]) continue;
+                if (!opaque[x, y] || number.Contains(x, y)) continue;
                 var p = img.GetPixel(x, y);
                 if (Math.Abs(p.R - br) <= IconDiff && Math.Abs(p.G - bg) <= IconDiff && Math.Abs(p.B - bb) <= IconDiff) continue;
                 keys.Add((x, y, p.R, p.G, p.B));
                 if (Math.Max(p.R, Math.Max(p.G, p.B)) - Math.Min(p.R, Math.Min(p.G, p.B)) > 60) colored++;
             }
         return keys.Count >= 4 && colored > brightCount;
+    }
+
+    /// <summary>
+    /// Quantidade do montinho (os números cinza 2, 3, 10... no canto inferior direito do item): devolve o
+    /// retângulo onde ela está, para não comparar esses pixels (a mesma comida pode ter outra quantidade).
+    /// Vazio se não houver número.
+    /// </summary>
+    static Rectangle StackNumberBox(Bitmap img, bool[,] opaque)
+    {
+        int x0 = img.Width * 2 / 5, y0 = img.Height / 2;
+        int minX = int.MaxValue, minY = int.MaxValue, maxX = -1, maxY = -1, count = 0;
+        for (int y = y0; y < img.Height; y++)
+            for (int x = x0; x < img.Width; x++)
+            {
+                if (!opaque[x, y]) continue;
+                var p = img.GetPixel(x, y);
+                int hi = Math.Max(p.R, Math.Max(p.G, p.B)), lo = Math.Min(p.R, Math.Min(p.G, p.B));
+                if (hi - lo > 12 || (p.R + p.G + p.B) / 3 < 160) continue; // número = cinza claro
+                count++;
+                minX = Math.Min(minX, x); minY = Math.Min(minY, y); maxX = Math.Max(maxX, x); maxY = Math.Max(maxY, y);
+            }
+        if (count < 6) return Rectangle.Empty;
+        // margem para o contorno e o serrilhado do número
+        return Rectangle.FromLTRB(Math.Max(0, minX - 2), Math.Max(0, minY - 2), Math.Min(img.Width, maxX + 3), Math.Min(img.Height, maxY + 3));
     }
 
     /// <summary>
