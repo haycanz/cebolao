@@ -6,7 +6,7 @@ public partial class RulesForm
     Label _kindTitle = null!;
     Button _test = null!;
     Panel _host = null!;
-    Panel _timedPanel = null!, _pixelPanel = null!, _runePanel = null!, _foodPanel = null!, _makeFoodPanel = null!;
+    Panel _timedPanel = null!, _pixelPanel = null!, _runePanel = null!, _ammoPanel = null!, _foodPanel = null!, _makeFoodPanel = null!;
     // fazer food
     ComboBox _mfKey = null!;
     NumericUpDown _mfMin = null!, _mfMax = null!, _mfCap = null!;
@@ -23,19 +23,26 @@ public partial class RulesForm
     Label _pInfo = null!;
     ComboBox _pWhen = null!, _pAction = null!, _pKey = null!;
     NumericUpDown _pTol = null!, _pMin = null!, _pMax = null!;
-    // runas
-    ComboBox _rKey = null!;
-    readonly List<RuneTile> _runeTiles = new();
-    Label _rWords = null!;
-    NumericUpDown _rMin = null!, _rMax = null!, _rMana = null!;
+    // runas e munições: cada painel tem os seus controles; _sp é o do painel à vista
+    sealed class SpellUi
+    {
+        public ComboBox Key = null!;
+        public readonly List<RuneTile> Tiles = new();
+        public Label Words = null!;
+        public NumericUpDown Min = null!, Max = null!, Mana = null!;
+        public Control Interval = null!;
+        public CheckBox? Spear;
+        public Button Check = null!;
+    }
+    SpellUi _runeUi = null!, _ammoUi = null!, _sp = null!;
     /// <summary>Última leitura da mana (para o "Agora"), e se já tem uma leitura em andamento.</summary>
     string _manaLive = "";
     bool _manaBusy;
-    Button _rCheck = null!;
-    // comida
+    // comida (imagens + área): Comer food e Fazer food têm cada um os seus; _fList/_fRemove/_fAreaLabel são os do painel à vista
     ListBox _fList = null!;
     Button _fRemove = null!;
     Label _fAreaLabel = null!;
+    (ListBox List, Button Remove, Label Area) _eatFoodCtl, _makeFoodCtl;
     NumericUpDown _fMin = null!, _fMax = null!, _fPauseMin = null!, _fPauseMax = null!;
 
     public static string KindTitle(RuleKind k) => k switch
@@ -43,6 +50,7 @@ public partial class RulesForm
         RuleKind.Timed => "Apertar tecla de tempo em tempo",
         RuleKind.Pixel => "Quando achar um pixel na tela",
         RuleKind.Rune => "Fazer runas",
+        RuleKind.Ammo => "Fazer munição",
         RuleKind.Food => "Comer food",
         RuleKind.MakeFood => "Fazer food",
         _ => "Avançada (todas as opções)",
@@ -140,6 +148,12 @@ public partial class RulesForm
         b.Row("Parar se capacity <", _mfCap);
         b.Text("Ele lê a capacity na janela \"Health\" do jogo. Abaixo desse valor, para de apertar até a capacity subir de novo.");
         b.Text("A hotkey precisa ter o texto da magia de food no jogo (Ctrl+K), com \"Send automatically\" marcado.");
+
+        b.Section("Parar se tiver food demais (opcional):");
+        b.Text("Ele procura as comidas destas imagens na área que você escolher e lê o número no canto de baixo de cada uma. " +
+               "Se alguma tiver mais de 10, para de fazer food até ficar com menos de 10. Sem imagens ou sem área, não confere.");
+        _makeFoodCtl = FoodImageRows(b);
+        b.Text("Ex.: a mochila onde a food cai. Quanto menor a área, mais rápido.");
         return b.Done();
     }
 
@@ -180,26 +194,33 @@ public partial class RulesForm
         return b.Done();
     }
 
-    Panel BuildRunePanel()
+    Panel BuildRunePanel() => BuildSpellPanel(RuleKind.Rune, out _runeUi);
+    Panel BuildAmmoPanel() => BuildSpellPanel(RuleKind.Ammo, out _ammoUi);
+
+    /// <summary>Painel de runas ou de munições (funcionam do mesmo jeito; muda a lista e os textos).</summary>
+    Panel BuildSpellPanel(RuleKind kind, out SpellUi ui)
     {
+        bool ammo = kind == RuleKind.Ammo;
+        string noun = ammo ? "munição" : "runa";
+        var u = ui = new SpellUi();
         var b = new Builder(_rowLabels);
-        b.Text("O Cebolão lê a mana na janela \"Health\" do jogo (a barrinha azul). Com mana para a runa, ele aperta a hotkey até a mana " +
-               "ficar abaixo do que a runa gasta. Aí ele para e espera a mana encher toda antes de voltar.", top: 6);
+        b.Text($"O Cebolão lê a mana na janela \"Health\" do jogo (a barrinha azul). Com mana para a {noun}, ele aperta a hotkey até a mana " +
+               $"ficar abaixo do que a {noun} gasta. Aí ele para e espera a mana encher toda antes de voltar.", top: 6);
         b.Text("Só na primeira vez (em cada personagem, desde que o programa abriu), ele abre o Ctrl+K e confere o texto da hotkey. " +
                "Se já estiver certo, só fecha a janela. Se estiver diferente, troca o texto, marca \"Send automatically\" e dá Ok. " +
                "Se você já clicou em \"Conferir a hotkey no jogo agora\", ele não confere de novo.");
-        _rKey = new ComboBox { Width = 120, DropDownStyle = ComboBoxStyle.DropDownList, MaxDropDownItems = 20 };
-        _rKey.Items.AddRange(HotkeyWriter.KeyChoices.Select(HotkeyWriter.Label).ToArray<object>());
-        _rKey.SelectedIndexChanged += (_, _) =>
+        u.Key = new ComboBox { Width = 120, DropDownStyle = ComboBoxStyle.DropDownList, MaxDropDownItems = 20 };
+        u.Key.Items.AddRange(HotkeyWriter.KeyChoices.Select(HotkeyWriter.Label).ToArray<object>());
+        u.Key.SelectedIndexChanged += (_, _) =>
         {
-            if (_rKey.SelectedIndex >= 0) Edit(r => r.Key = HotkeyWriter.KeyChoices[_rKey.SelectedIndex]);
+            if (u.Key.SelectedIndex >= 0) Edit(r => r.Key = HotkeyWriter.KeyChoices[u.Key.SelectedIndex]);
             if (!_suppress) { _note = ""; UpdateLive(); }
         };
-        b.Row("Hotkey das runas:", _rKey);
+        b.Row(ammo ? "Hotkey da munição:" : "Hotkey das runas:", u.Key);
 
-        b.Section("Qual runa fazer (marque uma):");
+        b.Section($"Qual {noun} fazer (marque uma):");
         var flow = new FlowLayoutPanel { AutoSize = true, WrapContents = true, MaximumSize = new Size(440, 0), Margin = new Padding(0, 0, 0, 6) };
-        foreach (var rune in Runes.All)
+        foreach (var rune in Runes.ListFor(kind))
         {
             var tile = new RuneTile(rune);
             tile.Click += (_, _) =>
@@ -207,22 +228,34 @@ public partial class RulesForm
                 Edit(r => { r.RuneId = rune.Id; r.RuneMana = rune.Mana; AutoRename(r); });
                 if (!_suppress) { ShowKind(Selected); _note = ""; UpdateLive(); }
             };
-            _runeTiles.Add(tile);
+            u.Tiles.Add(tile);
             flow.Controls.Add(tile);
         }
         b.Full(flow);
 
-        _rWords = new Label { AutoSize = true, Margin = new Padding(3, 6, 3, 6), Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
-        b.Row("Texto da hotkey:", _rWords);
-        _rMana = new NumericUpDown { Width = 75, Minimum = 0, Maximum = 100000 };
-        _rMana.ValueChanged += (_, _) => { Edit(r => r.RuneMana = (int)_rMana.Value); if (!_suppress) UpdateLive(); };
-        b.Row("Mana por runa:", _rMana);
-        b.Row("Apertar a hotkey a cada:", Range(out _rMin, out _rMax, 0.5m, 3600, 1, 0.5m, "segundos",
-            (r, lo, hi) => { r.MinDelayMs = ToMs(lo); r.MaxDelayMs = ToMs(hi); }));
+        if (ammo)
+        {
+            var spear = u.Spear = new CheckBox { AutoSize = true, Margin = new Padding(3, 4, 3, 6), Text = "Ethereal spear: fazer só uma a cada 30 minutos" };
+            spear.CheckedChanged += (_, _) =>
+            {
+                Edit(r => r.SpearEvery30Min = spear.Checked);
+                if (!_suppress) { ShowRow(u.Interval, !spear.Checked); RefreshList(); UpdateLive(); }
+            };
+            b.Full(spear);
+        }
 
-        _rCheck = new Button { Text = "Conferir a hotkey no jogo agora", AutoSize = true, Margin = new Padding(3, 10, 3, 3) };
-        _rCheck.Click += async (_, _) => await CheckHotkeyNow();
-        b.Full(_rCheck);
+        u.Words = new Label { AutoSize = true, Margin = new Padding(3, 6, 3, 6), Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+        b.Row("Texto da hotkey:", u.Words);
+        u.Mana = new NumericUpDown { Width = 75, Minimum = 0, Maximum = 100000 };
+        u.Mana.ValueChanged += (_, _) => { Edit(r => r.RuneMana = (int)u.Mana.Value); if (!_suppress) UpdateLive(); };
+        b.Row($"Mana por {noun}:", u.Mana);
+        u.Interval = Range(out u.Min, out u.Max, 0.1m, 3600, 1, 0.1m, "segundos",
+            (r, lo, hi) => { r.MinDelayMs = ToMs(lo); r.MaxDelayMs = ToMs(hi); });
+        b.Row("Apertar a hotkey a cada:", u.Interval);
+
+        u.Check = new Button { Text = "Conferir a hotkey no jogo agora", AutoSize = true, Margin = new Padding(3, 10, 3, 3) };
+        u.Check.Click += async (_, _) => await CheckHotkeyNow();
+        b.Full(u.Check);
         b.Text("A hotkey precisa já existir na lista do Ctrl+K (se não existir, crie uma vez no jogo com o botão Add). " +
                "A janela do jogo não pode estar minimizada. Não mexa no jogo enquanto ele confere (leva uns segundos).", top: 4);
         return b.Done();
@@ -234,27 +267,7 @@ public partial class RulesForm
         b.Text("O Cebolão procura a comida na área que você escolher e clica com o botão DIREITO em cima dela, de tempo em tempo, " +
                "até aparecer \"You are full.\" ou a comida sumir da área. Depois espera um tempo sorteado e volta a tentar.", top: 6);
 
-        _fList = new ListBox { Dock = DockStyle.Fill, Height = 130, IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 36 };
-        _fList.DrawItem += DrawFoodItem;
-        _fList.SelectedIndexChanged += (_, _) => { if (!_suppress) _fRemove.Enabled = _fList.SelectedIndex >= 0; };
-        b.Row("Imagens da comida:", _fList);
-        var btns = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = Padding.Empty, MaximumSize = new Size(300, 0) };
-        var add = new Button { Text = "Adicionar imagem...", AutoSize = true };
-        add.Click += (_, _) => AddFoodFiles();
-        var crop = new Button { Text = "Recortar do jogo...", AutoSize = true };
-        crop.Click += (_, _) => CropFood();
-        _fRemove = new Button { Text = "Remover", AutoSize = true };
-        _fRemove.Click += (_, _) => RemoveFood();
-        btns.Controls.AddRange(new Control[] { add, crop, _fRemove });
-        b.Row("", btns);
-
-        var areaBtn = new Button { Text = "Escolher área...", AutoSize = true };
-        areaBtn.Click += (_, _) => PickFoodArea();
-        _fAreaLabel = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Theme.Muted };
-        var areaRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-        areaRow.Controls.Add(areaBtn);
-        areaRow.Controls.Add(_fAreaLabel);
-        b.Row("Onde procurar:", areaRow);
+        _eatFoodCtl = FoodImageRows(b);
         b.Text("Ex.: a mochila onde fica a comida. Quanto menor a área, mais rápido.");
 
         b.Row("Clicar a cada:", Range(out _fMin, out _fMax, 0.1m, 600, 1, 0.5m, "segundos",
@@ -264,6 +277,36 @@ public partial class RulesForm
         b.Text("Para de clicar quando \"You are full.\" aparece na tela (essa imagem já vem com o programa) ou quando nenhuma das comidas está na área.");
         return b.Done();
     }
+
+    /// <summary>Lista de imagens da comida (adicionar, recortar, remover) e a área onde procurar.</summary>
+    (ListBox, Button, Label) FoodImageRows(Builder b)
+    {
+        var list = new ListBox { Dock = DockStyle.Fill, Height = 130, IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 36 };
+        var remove = new Button { Text = "Remover", AutoSize = true };
+        list.DrawItem += DrawFoodItem;
+        list.SelectedIndexChanged += (_, _) => { if (!_suppress) remove.Enabled = list.SelectedIndex >= 0; };
+        b.Row("Imagens da comida:", list);
+        var btns = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = Padding.Empty, MaximumSize = new Size(300, 0) };
+        var add = new Button { Text = "Adicionar imagem...", AutoSize = true };
+        add.Click += (_, _) => AddFoodFiles();
+        var crop = new Button { Text = "Recortar do jogo...", AutoSize = true };
+        crop.Click += (_, _) => CropFood();
+        remove.Click += (_, _) => RemoveFood();
+        btns.Controls.AddRange(new Control[] { add, crop, remove });
+        b.Row("", btns);
+
+        var areaBtn = new Button { Text = "Escolher área...", AutoSize = true };
+        areaBtn.Click += (_, _) => PickFoodArea();
+        var area = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Theme.Muted };
+        var areaRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        areaRow.Controls.Add(areaBtn);
+        areaRow.Controls.Add(area);
+        b.Row("Onde procurar:", areaRow);
+        return (list, remove, area);
+    }
+
+    /// <summary>Passa a usar a lista de imagens/área do painel à vista (Comer food ou Fazer food).</summary>
+    void UseFoodControls((ListBox List, Button Remove, Label Area) c) => (_fList, _fRemove, _fAreaLabel) = c;
 
     // ---------------------------------------------------------------- mostrar a regra
     /// <summary>Mostra o painel do tipo da regra e preenche os campos dele.</summary>
@@ -276,12 +319,14 @@ public partial class RulesForm
         _timedPanel.Visible = kind == RuleKind.Timed;
         _pixelPanel.Visible = kind == RuleKind.Pixel;
         _runePanel.Visible = kind == RuleKind.Rune;
+        _ammoPanel.Visible = kind == RuleKind.Ammo;
         _foodPanel.Visible = kind == RuleKind.Food;
         _makeFoodPanel.Visible = kind == RuleKind.MakeFood;
         _host.ResumeLayout(true);
         _test.Text = kind switch
         {
             RuleKind.Rune => "Fazer 1 runa agora (aperta a hotkey)",
+            RuleKind.Ammo => "Fazer 1 munição agora (aperta a hotkey)",
             RuleKind.Food => "Comer 1 vez agora",
             RuleKind.MakeFood => "Apertar a hotkey 1 vez agora",
             _ => "Testar ação agora (envia 1 vez)",
@@ -302,6 +347,8 @@ public partial class RulesForm
                     _mfKey.SelectedIndex = Array.FindIndex(HotkeyWriter.KeyChoices, k => k.Equals(r.Key, StringComparison.OrdinalIgnoreCase));
                     SetRange(_mfMin, _mfMax, r.MinDelayMs / 1000m, r.MaxDelayMs / 1000m);
                     _mfCap.Value = Math.Clamp(r.MakeFoodMinCap, 0, 100000);
+                    UseFoodControls(_makeFoodCtl);
+                    FillFood(r);
                     break;
                 case RuleKind.Pixel:
                     _pSwatch.BackColor = r.RefColor;
@@ -313,14 +360,22 @@ public partial class RulesForm
                     SetRange(_pMin, _pMax, r.MinDelayMs / 1000m, r.MaxDelayMs / 1000m);
                     break;
                 case RuleKind.Rune:
-                    int ki = Array.FindIndex(HotkeyWriter.KeyChoices, k => k.Equals(r.Key, StringComparison.OrdinalIgnoreCase));
-                    _rKey.SelectedIndex = ki;
-                    foreach (var t in _runeTiles) t.Checked = t.Rune.Id == r.RuneId;
-                    _rWords.Text = Runes.Find(r.RuneId) is { } rune ? $"\"{rune.Words}\"" : "(escolha uma runa)";
-                    _rMana.Value = Math.Clamp(r.RuneCost, 0, 100000);
-                    SetRange(_rMin, _rMax, r.MinDelayMs / 1000m, r.MaxDelayMs / 1000m);
+                case RuleKind.Ammo:
+                    var u = _sp = kind == RuleKind.Ammo ? _ammoUi : _runeUi;
+                    u.Key.SelectedIndex = Array.FindIndex(HotkeyWriter.KeyChoices, k => k.Equals(r.Key, StringComparison.OrdinalIgnoreCase));
+                    foreach (var t in u.Tiles) t.Checked = t.Rune.Id == r.RuneId;
+                    u.Words.Text = Runes.Find(r.RuneId) is { } rune ? $"\"{rune.Words}\"" : $"(escolha uma {r.SpellNoun})";
+                    u.Mana.Value = Math.Clamp(r.RuneCost, 0, 100000);
+                    SetRange(u.Min, u.Max, r.MinDelayMs / 1000m, r.MaxDelayMs / 1000m);
+                    if (u.Spear != null)
+                    {
+                        u.Spear.Checked = r.SpearEvery30Min;
+                        ShowRow(u.Spear, r.RuneId == Runes.SpearId); // a opção só aparece com a ethereal spear
+                        ShowRow(u.Interval, !r.UsesSpearTimer);
+                    }
                     break;
                 case RuleKind.Food:
+                    UseFoodControls(_eatFoodCtl);
                     FillFood(r);
                     SetRange(_fMin, _fMax, r.MinDelayMs / 1000m, r.MaxDelayMs / 1000m);
                     SetRange(_fPauseMin, _fPauseMax, r.FoodPauseMinMs / 60000m, r.FoodPauseMaxMs / 60000m);
@@ -357,7 +412,13 @@ public partial class RulesForm
             case RuleKind.Rune:
                 r.Trigger = TriggerKind.Always; r.Action = ActionKind.Key;
                 r.Key = "F5"; r.RuneId = "uh"; r.RuneMana = Runes.Find("uh")!.Mana;
-                r.MinDelayMs = 2000; r.MaxDelayMs = 4000;
+                r.MinDelayMs = 100; r.MaxDelayMs = 500;
+                AutoRename(r, force: true);
+                break;
+            case RuleKind.Ammo:
+                r.Trigger = TriggerKind.Always; r.Action = ActionKind.Key;
+                r.Key = "F7"; r.RuneId = "arrow"; r.RuneMana = Runes.Find("arrow")!.Mana;
+                r.MinDelayMs = 100; r.MaxDelayMs = 500;
                 AutoRename(r, force: true);
                 break;
             case RuleKind.MakeFood:
@@ -365,28 +426,35 @@ public partial class RulesForm
                 r.Trigger = TriggerKind.Always; r.Action = ActionKind.Key;
                 r.Key = "F6";
                 r.MinDelayMs = 20000; r.MaxDelayMs = 40000;
+                AddBuiltInFoods(r); // para parar com mais de 10: falta só escolher a área
                 break;
             case RuleKind.Food:
                 r.Name = "Comer food";
                 r.Trigger = TriggerKind.Always; r.Action = ActionKind.RightClick;
                 r.MinDelayMs = 1000; r.MaxDelayMs = 2500;
-                // comidas que vêm com o programa: 1 unidade e os montinhos de 2, 3, 4, 5 e 10
-                foreach (var f in new[] { "ham", "maca", "meat" }
-                    .SelectMany(n => new[] { "", "_dois", "_tres", "_quatro", "_cinco", "_dez" }.Select(s => n + s + ".png")))
-                {
-                    var path = Path.Combine(ImagesDir, f);
-                    if (File.Exists(path)) r.FoodImages.Add(path);
-                }
+                AddBuiltInFoods(r);
                 break;
         }
         return r;
     }
 
-    /// <summary>Regra de runa com o nome automático ("Runa UH"): acompanha a runa escolhida.</summary>
+    /// <summary>Comidas que vêm com o programa: 1 unidade e os montinhos de 2, 3, 4, 5 e 10.</summary>
+    static void AddBuiltInFoods(KeyRule r)
+    {
+        foreach (var f in new[] { "ham", "maca", "meat" }
+            .SelectMany(n => new[] { "", "_dois", "_tres", "_quatro", "_cinco", "_dez" }.Select(s => n + s + ".png")))
+        {
+            var path = Path.Combine(ImagesDir, f);
+            if (File.Exists(path)) r.FoodImages.Add(path);
+        }
+    }
+
+    /// <summary>Regra de runa/munição com o nome automático ("Runa UH", "Munição Bolt"): acompanha a escolhida.</summary>
     static void AutoRename(KeyRule r, bool force = false)
     {
-        bool auto = force || r.Name.StartsWith("Runa ") && Runes.All.Any(x => r.Name == "Runa " + x.Name);
-        if (auto && Runes.Find(r.RuneId) is { } rune) r.Name = "Runa " + rune.Name;
+        string prefix = r.Kind == RuleKind.Ammo ? "Munição " : "Runa ";
+        bool auto = force || r.Name.StartsWith(prefix) && Runes.ListFor(r.Kind).Any(x => r.Name == prefix + x.Name);
+        if (auto && Runes.Find(r.RuneId) is { } rune) r.Name = prefix + rune.Name;
     }
 
     // ---------------------------------------------------------------- pixel
@@ -422,7 +490,8 @@ public partial class RulesForm
         if (Selected is not { } r || Runes.Find(r.RuneId) is not { } rune) return;
         var t = TargetFor(r);
         if (t == null) { MessageBox.Show(this, "Nenhuma janela do jogo encontrada.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
-        _rCheck.Enabled = false;
+        var check = _sp.Check;
+        check.Enabled = false;
         _note = $"Conferindo a hotkey {HotkeyWriter.Label(r.Key)} em \"{ShortTitle(t.Title)}\"... não mexa no jogo.";
         UpdateLive();
         try
@@ -432,7 +501,7 @@ public partial class RulesForm
             _note = (res.Ok ? "OK: " : "PROBLEMA: ") + res.Message + ".";
         }
         catch (Exception ex) { _note = "PROBLEMA: " + ex.Message; }
-        finally { if (!IsDisposed) _rCheck.Enabled = true; }
+        finally { if (!IsDisposed) check.Enabled = true; }
         if (!IsDisposed) UpdateLive();
     }
 
@@ -454,9 +523,10 @@ public partial class RulesForm
 
     void DrawFoodItem(object? sender, DrawItemEventArgs e)
     {
-        Theme.DrawItemBack(e, _fList);
-        if (e.Index < 0 || e.Index >= _fList.Items.Count) return;
-        var path = (string)_fList.Items[e.Index];
+        var list = (ListBox)sender!;
+        Theme.DrawItemBack(e, list);
+        if (e.Index < 0 || e.Index >= list.Items.Count) return;
+        var path = (string)list.Items[e.Index];
         var b = e.Bounds;
         if (Thumb(path) is { } img)
         {
@@ -624,11 +694,28 @@ public partial class RulesForm
                 _manaLive = m == null
                     ? $"[{ShortTitle(t!.Title)}] não achei a mana: deixe a janela \"Health\" aberta no jogo."
                     : $"[{ShortTitle(t!.Title)}] mana {(m.Estimated ? "~" : "")}{m.Current} / {m.Max}" +
-                      (cost <= 0 ? "" : m.Current >= cost ? $" → dá para fazer runa ({m.Current / cost} agora)" : $" → abaixo de {cost}: espera encher");
+                      (cost <= 0 ? "" : m.Current >= cost ? $" → dá para fazer {r.SpellNoun} ({m.Current / cost} agora)" : $" → abaixo de {cost}: espera encher");
             }
         }
         catch (Exception ex) { _manaLive = "Erro ao ler a mana: " + ex.Message; }
         finally { _manaBusy = false; }
+    }
+
+    /// <summary>Fazer food: o que tem na área da food agora (para o "Agora").</summary>
+    string StackLive(KeyRule r)
+    {
+        if (r.FoodImages.Count == 0) return "Sem imagens de comida: não confere a quantidade de food.";
+        if (r.FoodX == 0 && r.FoodY == 0) return "Escolha a área da food (\"Escolher área...\") para ele conferir se passou de 10.";
+        var t = TargetFor(r);
+        using var shot = t == null ? null : Native.CaptureClient(t.Hwnd);
+        if (t == null || shot == null) return "";
+        var (max, items, _) = ImageFinder.BiggestStack(r.FoodImages, shot, r.FoodRect);
+        return items == 0 ? "Nenhuma food na área." : max switch
+        {
+            ImageFinder.Stack.Over10 => $"Food com mais de 10 na área ({items} achada(s)) → NÃO faz food",
+            ImageFinder.Stack.Ten => $"Food com 10 na área ({items} achada(s)) → se já parou, espera ter menos de 10",
+            _ => $"Food na área com menos de 10 ({items} achada(s)) → faz food",
+        };
     }
 
     // ---------------------------------------------------------------- "Agora" dos tipos simples
@@ -643,17 +730,20 @@ public partial class RulesForm
         {
             case RuleKind.MakeFood:
                 RefreshCapLive(r);
-                _live.Text = $"Aperta a hotkey {HotkeyWriter.Label(r.Key)} (fazer food) a cada {KeyRule.Sec(r.MinDelayMs)} a {KeyRule.Sec(r.MaxDelayMs)} s, se a capacity for {r.MakeFoodMinCap} ou mais.\n{_capLive}{note}";
+                _live.Text = $"Aperta a hotkey {HotkeyWriter.Label(r.Key)} (fazer food) a cada {KeyRule.Sec(r.MinDelayMs)} a {KeyRule.Sec(r.MaxDelayMs)} s, se a capacity for {r.MakeFoodMinCap} ou mais.\n{_capLive}\n{StackLive(r)}{note}";
                 break;
             case RuleKind.Timed:
                 _live.Text = $"Aperta {r.Key} a cada {KeyRule.Sec(r.MinDelayMs)} a {KeyRule.Sec(r.MaxDelayMs)} s (depois de Salvar, com a automação Ligada).{note}";
                 break;
             case RuleKind.Rune:
+            case RuleKind.Ammo:
                 var rune = Runes.Find(r.RuneId);
+                string noun = r.SpellNoun;
                 RefreshManaLive(r);
-                _live.Text = rune == null ? "Escolha uma runa." :
-                    r.RuneCost <= 0 ? $"Preencha \"Mana por runa\" (quanto de mana a {rune.Name} gasta).{note}" :
-                    $"Hotkey {HotkeyWriter.Label(r.Key)} → \"{rune.Words}\", {r.RuneCost} de mana por runa.\n{_manaLive}{note}";
+                _live.Text = rune == null ? $"Escolha uma {noun}." :
+                    r.RuneCost <= 0 ? $"Preencha \"Mana por {noun}\" (quanto de mana a {rune.Name} gasta).{note}" :
+                    $"Hotkey {HotkeyWriter.Label(r.Key)} → \"{rune.Words}\", {r.RuneCost} de mana por {noun}" +
+                    (r.UsesSpearTimer ? ", uma a cada 30 minutos" : "") + $".\n{_manaLive}{note}";
                 if (_note.StartsWith("PROBLEMA") || r.RuneCost <= 0) _live.ForeColor = Theme.Bad;
                 else if (_note.StartsWith("OK")) _live.ForeColor = Theme.Good;
                 break;
@@ -695,6 +785,19 @@ internal sealed class RuneTile : Control
         Cursor = Cursors.Hand;
         MouseEnter += (_, _) => { _hover = true; Invalidate(); };
         MouseLeave += (_, _) => { _hover = false; Invalidate(); };
+        // GIF animada (munições): troca de quadro sozinha
+        if (rune.Image is { } img && ImageAnimator.CanAnimate(img)) ImageAnimator.Animate(img, OnFrame);
+    }
+
+    void OnFrame(object? sender, EventArgs e)
+    {
+        if (IsHandleCreated && !IsDisposed) BeginInvoke(Invalidate);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && Rune.Image is { } img && ImageAnimator.CanAnimate(img)) ImageAnimator.StopAnimate(img, OnFrame);
+        base.Dispose(disposing);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -714,6 +817,7 @@ internal sealed class RuneTile : Control
         int x = 8 + sz + 6;
         if (Rune.Image is { } img)
         {
+            ImageAnimator.UpdateFrames(img);
             int h = Math.Min(40, Height - 10);
             g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
             g.DrawImage(img, new Rectangle(x, (Height - h) / 2, h, h));
@@ -754,14 +858,18 @@ internal sealed class NewRuleForm : Form
             var b = new Button
             {
                 Text = RulesForm.KindTitle(k) + "\n" + desc,
-                Size = new Size(460, 58), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10, 0, 0, 0),
+                Size = new Size(500, 58), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10, 0, 0, 0),
                 Margin = new Padding(3, 3, 3, 6),
+                // ícone no meio da esquerda (as GIFs ficam animadas); sem ícone, um espaço vazio para os textos ficarem alinhados
+                Image = KindIcon(k) ?? new Bitmap(32, 32),
+                ImageAlign = ContentAlignment.MiddleLeft, TextImageRelation = TextImageRelation.ImageBeforeText,
             };
             b.Click += (_, _) => { Chosen = k; DialogResult = DialogResult.OK; };
             flow.Controls.Add(b);
         }
         Option(RuleKind.Timed, "Aperta uma tecla sozinho, com um tempo sorteado entre um mínimo e um máximo.");
         Option(RuleKind.Rune, "Escolha a runa e a hotkey; ele lê a mana na janela Health e faz runas até a mana acabar.");
+        Option(RuleKind.Ammo, "Escolha a munição e a hotkey; ele lê a mana na janela Health e faz munição até a mana acabar.");
         Option(RuleKind.MakeFood, "Aperta a hotkey de fazer food, com um tempo sorteado entre um mínimo e um máximo.");
         Option(RuleKind.Food, "Clica com o botão direito na comida até aparecer \"You are full.\".");
         Option(RuleKind.Advanced, "Todas as opções: área de busca, várias cores, exigir cor, bloquear por imagem...");
@@ -770,5 +878,36 @@ internal sealed class NewRuleForm : Form
         CancelButton = cancel;
         Controls.Add(flow);
         Theme.StyleForm(this);
+    }
+
+    /// <summary>Ícone de cada tipo na janela "Nova regra".</summary>
+    static Image? KindIcon(RuleKind k) => k switch
+    {
+        RuleKind.Timed => Hourglass(Theme.Text),
+        RuleKind.Rune => Embedded.Image("icones/runa.png"),
+        RuleKind.Ammo => Runes.Find("bolt")?.Image,
+        RuleKind.MakeFood => Embedded.Image("icones/fazer_food.gif"),
+        RuleKind.Food => Embedded.Image("icones/comer_food.png"),
+        _ => null,
+    };
+
+    /// <summary>Ampulheta simples: só o contorno, fundo transparente.</summary>
+    static Bitmap Hourglass(Color color)
+    {
+        var bmp = new Bitmap(32, 32);
+        using var g = Graphics.FromImage(bmp);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using var pen = new Pen(color, 2f) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round, LineJoin = System.Drawing.Drawing2D.LineJoin.Round };
+        g.DrawLine(pen, 8, 4, 24, 4);    // tampa de cima
+        g.DrawLine(pen, 8, 28, 24, 28);  // base
+        using var glass = new System.Drawing.Drawing2D.GraphicsPath();
+        glass.AddBezier(10, 4, 10, 11, 14.5f, 13, 14.5f, 16);   // lado esquerdo, metade de cima
+        glass.AddBezier(14.5f, 16, 14.5f, 19, 10, 21, 10, 28);  // lado esquerdo, metade de baixo
+        g.DrawPath(pen, glass);
+        using var right = new System.Drawing.Drawing2D.GraphicsPath();
+        right.AddBezier(22, 4, 22, 11, 17.5f, 13, 17.5f, 16);
+        right.AddBezier(17.5f, 16, 17.5f, 19, 22, 21, 22, 28);
+        g.DrawPath(pen, right);
+        return bmp;
     }
 }

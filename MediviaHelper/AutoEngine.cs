@@ -35,6 +35,8 @@ public sealed class AutoEngine : IDisposable
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _charging = new();
     // fazer food: parado por capacity baixa (regra, janela)
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _lowCap = new();
+    // fazer food: parado porque um montinho passou de 10 (regra, janela)
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _bigStack = new();
 
     /// <summary>Mensagem curta do que aconteceu (tecla enviada, janela minimizada...).</summary>
     public event Action<string>? Log;
@@ -99,6 +101,7 @@ public sealed class AutoEngine : IDisposable
         _noFoodWarned.Clear();
         _charging.Clear();
         _lowCap.Clear();
+        _bigStack.Clear();
         _runToken = ct;
         _refreshTargets = true;
         while (!ct.IsCancellationRequested)
@@ -145,7 +148,7 @@ public sealed class AutoEngine : IDisposable
             if (mine.Count == 0) continue;
 
             // só tira print se alguma regra de cor está pronta para disparar
-            bool needShot = mine.Any(r => (r.Kind == RuleKind.Food || (r.Kind != RuleKind.Rune && (r.Trigger != TriggerKind.Always || r.HasBlockImage || r.HasRequire))) && Ready(r, t, now));
+            bool needShot = mine.Any(r => (r.Kind == RuleKind.Food || (!r.IsSpell && (r.Trigger != TriggerKind.Always || r.HasBlockImage || r.HasRequire))) && Ready(r, t, now));
             Bitmap? shot = needShot ? Native.CaptureClient(t.Hwnd) : null;
             try
             {
@@ -163,7 +166,7 @@ public sealed class AutoEngine : IDisposable
                         StartMakeFoodStep(r, t, now);
                         break;
                     }
-                    if (r.Kind == RuleKind.Rune)
+                    if (r.IsSpell)
                     {
                         // primeiro confere a hotkey no Ctrl+K; depois lê a mana e só então aperta
                         if (RuneReady(r, t, now)) StartRuneStep(r, t, now);
@@ -218,7 +221,7 @@ public sealed class AutoEngine : IDisposable
     bool RuneReady(KeyRule r, Target t, long now)
     {
         var rune = Runes.Find(r.RuneId);
-        if (rune == null) { _next[(r.Id, t.Hwnd)] = now + 60_000; PostOnce($"[{r.Name}] nenhuma runa escolhida"); return false; }
+        if (rune == null) { _next[(r.Id, t.Hwnd)] = now + 60_000; PostOnce($"[{r.Name}] nenhuma {r.SpellNoun} escolhida"); return false; }
         if (HotkeyWriter.IsDone(t.Title, r.Key, rune.Words)) return true;
         var key = (r.Id, t.Hwnd);
         string name = ShortTitle(t.Title);
@@ -255,7 +258,7 @@ public sealed class AutoEngine : IDisposable
                 if (rune == null || cost <= 0)
                 {
                     _next[key] = Now() + 60_000;
-                    PostOnce($"[{r.Name}] NÃO fez runa: falta dizer quanto de mana a runa gasta (campo \"Mana por runa\").");
+                    PostOnce($"[{r.Name}] NÃO fez {r.SpellNoun}: falta dizer quanto de mana a {r.SpellNoun} gasta (campo \"Mana por {r.SpellNoun}\").");
                     return;
                 }
                 using var shot = Native.CaptureClient(t.Hwnd);
@@ -264,14 +267,29 @@ public sealed class AutoEngine : IDisposable
                 if (mana == null)
                 {
                     _next[key] = Now() + 5000;
-                    PostOnce($"{name}  [{r.Name}]  NÃO fez runa: não consegui ler a mana. A janela \"Health\" precisa estar aberta no jogo.");
+                    PostOnce($"{name}  [{r.Name}]  NÃO fez {r.SpellNoun}: não consegui ler a mana. A janela \"Health\" precisa estar aberta no jogo.");
+                    return;
+                }
+                if (r.UsesSpearTimer)
+                {
+                    // ethereal spear de 30 em 30 minutos: sem mana, só tenta de novo daqui a pouco (não espera encher)
+                    if (mana.Current < cost)
+                    {
+                        _next[key] = Now() + 5000;
+                        PostOnce($"{name}  [{r.Name}]  mana {mana.Current} / {mana.Max} abaixo de {cost}: esperando para fazer a {rune.Name}");
+                        return;
+                    }
+                    if (_runToken.IsCancellationRequested) return;
+                    await PressAsync(t.Hwnd, r.Key);
+                    _next[key] = Now() + KeyRule.SpearTimerMs;
+                    Post($"{HotkeyWriter.Label(r.Key)} ({rune.Name}, mana {mana.Current} / {mana.Max}) → {name}  [{r.Name}]  próxima em 30 min");
                     return;
                 }
                 if (_charging.GetValueOrDefault(key))
                 {
                     if (!mana.Full) { _next[key] = Now() + 2000; return; } // ainda enchendo
                     _charging[key] = false;
-                    Post($"{name}  [{r.Name}]  mana cheia ({mana.Current} / {mana.Max}): voltando a fazer runas");
+                    Post($"{name}  [{r.Name}]  mana cheia ({mana.Current} / {mana.Max}): voltando a fazer {(r.Kind == RuleKind.Ammo ? "munição" : "runas")}");
                 }
                 if (mana.Current < cost)
                 {
@@ -284,7 +302,7 @@ public sealed class AutoEngine : IDisposable
                 await PressAsync(t.Hwnd, r.Key);
                 int delay = RandomDelay(r);
                 _next[key] = Now() + delay;
-                Post($"{HotkeyWriter.Label(r.Key)} (runa {rune.Name}, mana {mana.Current} / {mana.Max}) → {name}  [{r.Name}]  próx. em {KeyRule.Sec(delay)} s");
+                Post($"{HotkeyWriter.Label(r.Key)} ({r.SpellNoun} {rune.Name}, mana {mana.Current} / {mana.Max}) → {name}  [{r.Name}]  próx. em {KeyRule.Sec(delay)} s");
             }
             catch (Exception ex)
             {
@@ -309,6 +327,25 @@ public sealed class AutoEngine : IDisposable
             {
                 using var shot = Native.CaptureClient(t.Hwnd);
                 if (shot == null) { _next[key] = Now() + 3000; return; } // minimizada: não dá para ler
+                if (r.HasStackLimit)
+                {
+                    var (max, _, bad) = ImageFinder.BiggestStack(r.FoodImages, shot, r.FoodRect);
+                    foreach (var b in bad) PostOnce($"[{r.Name}] não consegui abrir a imagem da comida: {b}");
+                    bool stopped = _bigStack.GetValueOrDefault(key);
+                    // para com mais de 10; só volta com menos de 10 (com 10 continua como estava)
+                    if (max == ImageFinder.Stack.Over10 || (stopped && max == ImageFinder.Stack.Ten))
+                    {
+                        if (!stopped) Post($"{name}  [{r.Name}]  tem food com mais de 10 na área: parou de fazer food até ter menos de 10");
+                        _bigStack[key] = true;
+                        _next[key] = Now() + 3000;
+                        return;
+                    }
+                    if (stopped)
+                    {
+                        _bigStack[key] = false;
+                        Post($"{name}  [{r.Name}]  food com menos de 10 na área: voltando a fazer food");
+                    }
+                }
                 var cap = await ManaReader.ReadCapacityAsync(shot);
                 if (cap == null)
                 {

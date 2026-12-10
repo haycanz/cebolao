@@ -23,7 +23,14 @@ public sealed class ImageFinder
     /// <summary>Brilho máximo de um pixel do contorno na imagem modelo, e no jogo.</summary>
     const int DarkInTemplate = 70, DarkInGame = 110;
 
-    ImageFinder((int, int, int, int, int)[] keys, (int, int)[] dark, int w, int h) { _keys = keys; _dark = dark; Width = w; Height = h; }
+    ImageFinder((int, int, int, int, int)[] keys, (int, int)[] dark, int w, int h)
+    {
+        _keys = keys; _dark = dark; Width = w; Height = h;
+        KeyCenter = new Point((int)Math.Round(keys.Average(k => k.Item1)), (int)Math.Round(keys.Average(k => k.Item2)));
+    }
+
+    /// <summary>Centro dos pixels comparados (o meio do desenho do item, não do recorte).</summary>
+    public Point KeyCenter { get; }
 
     /// <summary>Carrega a imagem do disco (cache por caminho + data). Retorna null se não existir ou não tiver nada para procurar (imagem lisa).</summary>
     public static ImageFinder? Load(string path)
@@ -165,20 +172,18 @@ public sealed class ImageFinder
     /// <param name="minMatch">fração mínima das letras que precisa bater (ex.: 0,9 = 90%).</param>
     public Point? Find(Bitmap shot, Rectangle? area = null, int tolerance = 40, double minMatch = 0.9)
     {
+        foreach (var p in FindAll(shot, area, tolerance, minMatch)) return p;
+        return null;
+    }
+
+    /// <summary>Todos os lugares de <paramref name="area"/> onde a imagem aparece (canto superior esquerdo de cada um).</summary>
+    public IEnumerable<Point> FindAll(Bitmap shot, Rectangle? area = null, int tolerance = 40, double minMatch = 0.9)
+    {
         var full = new Rectangle(0, 0, shot.Width, shot.Height);
         var search = area is { } a ? Rectangle.Intersect(a, full) : full;
-        if (search.Width < Width || search.Height < Height) return null;
+        if (search.Width < Width || search.Height < Height) yield break;
 
-        var data = shot.LockBits(full, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-        int[] px;
-        int stride;
-        try
-        {
-            stride = data.Stride / 4;
-            px = new int[stride * shot.Height];
-            Marshal.Copy(data.Scan0, px, 0, px.Length);
-        }
-        finally { shot.UnlockBits(data); }
+        var (px, stride) = Pixels(shot);
 
         var k0 = _keys[0];
         int allowedMiss = (int)Math.Floor((_keys.Length + _dark.Length) * (1 - minMatch));
@@ -201,10 +206,119 @@ public sealed class ImageFinder
                     int l = (((c >> 16) & 0xFF) + ((c >> 8) & 0xFF) + (c & 0xFF)) / 3;
                     if (l > DarkInGame && ++miss > allowedMiss) break;
                 }
-                if (miss <= allowedMiss) return new Point(x, y);
+                if (miss <= allowedMiss) yield return new Point(x, y);
             }
         }
-        return null;
+    }
+
+    /// <summary>Os pixels do print (ARGB) e a largura de uma linha.</summary>
+    static (int[] Px, int Stride) Pixels(Bitmap shot)
+    {
+        var full = new Rectangle(0, 0, shot.Width, shot.Height);
+        var data = shot.LockBits(full, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            int stride = data.Stride / 4;
+            var px = new int[stride * shot.Height];
+            Marshal.Copy(data.Scan0, px, 0, px.Length);
+            return (px, stride);
+        }
+        finally { shot.UnlockBits(data); }
+    }
+
+    /// <summary>Tamanho do montinho, pelo número no canto inferior direito do item.</summary>
+    public enum Stack { Under10, Ten, Over10 }
+
+    /// <summary>
+    /// Lê o número do montinho do item cujo desenho tem o centro em <paramref name="center"/> (no print).
+    /// O número fica de 3 a 16 pixels à direita e de 5 a 16 abaixo do centro do desenho (medido nas imagens das comidas).
+    /// Os números do jogo são cinza claro com contorno escuro; cada algarismo fica separado por uma coluna vazia.
+    /// Sem número (1 item) ou 1 algarismo = menos de 10; "10" = 10; 2 algarismos ou mais (fora o 10) = mais de 10.
+    /// </summary>
+    public static Stack ReadStack(Bitmap shot, Point center)
+    {
+        var box = Rectangle.Intersect(
+            Rectangle.FromLTRB(center.X - 6, center.Y + 2, center.X + 20, center.Y + 20),
+            new Rectangle(0, 0, shot.Width, shot.Height));
+        if (box.Width <= 0 || box.Height <= 0) return Stack.Under10;
+        var on = new bool[box.Width, box.Height];
+        for (int y = 0; y < box.Height; y++)
+            for (int x = 0; x < box.Width; x++)
+            {
+                var p = shot.GetPixel(box.X + x, box.Y + y);
+                int hi = Math.Max(p.R, Math.Max(p.G, p.B)), lo = Math.Min(p.R, Math.Min(p.G, p.B));
+                on[x, y] = hi - lo <= 12 && (p.R + p.G + p.B) / 3 >= 160;
+            }
+        // algarismos = grupos de colunas com pixels do número, separados por coluna vazia
+        var glyphs = new List<(int X0, int X1, int Y0, int Y1)>();
+        int start = -1;
+        for (int x = 0; x <= box.Width; x++)
+        {
+            bool any = false;
+            if (x < box.Width) for (int y = 0; y < box.Height && !any; y++) any = on[x, y];
+            if (any && start < 0) start = x;
+            if (!any && start >= 0)
+            {
+                int y0 = int.MaxValue, y1 = -1, n = 0;
+                for (int gx = start; gx < x; gx++)
+                    for (int y = 0; y < box.Height; y++)
+                        if (on[gx, y]) { n++; y0 = Math.Min(y0, y); y1 = Math.Max(y1, y); }
+                if (n >= 5 && y1 - y0 >= 4) glyphs.Add((start, x - 1, y0, y1)); // ignora pontinhos soltos
+                start = -1;
+            }
+        }
+        if (glyphs.Count <= 1) return Stack.Under10;
+        if (glyphs.Count == 2 && IsOne(on, glyphs[0]) && IsZero(on, glyphs[1])) return Stack.Ten;
+        return Stack.Over10;
+    }
+
+    /// <summary>
+    /// Procura todas as imagens na área e lê o montinho de cada item achado. Devolve o maior montinho,
+    /// quantos itens achou e as imagens que não abriram.
+    /// </summary>
+    public static (Stack Max, int Items, List<string> Bad) BiggestStack(IEnumerable<string> paths, Bitmap shot, Rectangle area)
+    {
+        var bad = new List<string>();
+        var seen = new List<Point>();
+        var max = Stack.Under10;
+        foreach (var p in paths)
+        {
+            var f = Load(p);
+            if (f == null) { bad.Add(p); continue; }
+            foreach (var at in f.FindAll(shot, area))
+            {
+                var c = new Point(at.X + f.KeyCenter.X, at.Y + f.KeyCenter.Y);
+                // o mesmo item achado por outra imagem (ou 1 pixel ao lado): lê uma vez só
+                if (seen.Any(s => Math.Abs(s.X - c.X) <= 8 && Math.Abs(s.Y - c.Y) <= 8)) continue;
+                seen.Add(c);
+                var s = ReadStack(shot, c);
+                if (s > max) max = s;
+            }
+        }
+        return (max, seen.Count, bad);
+    }
+
+    /// <summary>"1": um traço fino em pé (sem a ponta de cima, com a bandeirinha, e sem a base) de até 3 colunas.</summary>
+    static bool IsOne(bool[,] on, (int X0, int X1, int Y0, int Y1) g)
+    {
+        int lo = int.MaxValue, hi = -1;
+        for (int y = g.Y0 + 3; y < g.Y1; y++)
+            for (int x = g.X0; x <= g.X1; x++)
+                if (on[x, y]) { lo = Math.Min(lo, x); hi = Math.Max(hi, x); }
+        return hi >= 0 && hi - lo <= 2;
+    }
+
+    /// <summary>"0": no meio, cada linha tem a borda da esquerda e a da direita acesas e o centro apagado.</summary>
+    static bool IsZero(bool[,] on, (int X0, int X1, int Y0, int Y1) g)
+    {
+        if (g.X1 - g.X0 < 2) return false;
+        int mid = (g.X0 + g.X1) / 2;
+        for (int y = g.Y0 + 2; y <= g.Y1 - 2; y++)
+        {
+            bool left = on[g.X0, y] || on[g.X0 + 1, y], right = on[g.X1, y] || on[g.X1 - 1, y];
+            if (!left || !right || on[mid, y]) return false;
+        }
+        return true;
     }
 
     static bool Near(int argb, int r, int g, int b, int tol) =>

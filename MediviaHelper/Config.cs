@@ -63,6 +63,8 @@ public enum RuleKind
     Food,
     /// <summary>Faz food: aperta a hotkey de fazer comida de tempo em tempo.</summary>
     MakeFood,
+    /// <summary>Faz munição: igual às runas (confere a hotkey no Ctrl+K e faz enquanto tiver mana), com a lista de munições.</summary>
+    Ammo,
 }
 
 /// <summary>O que a regra faz quando dispara.</summary>
@@ -88,6 +90,23 @@ public class KeyRule
     public string RuneId { get; set; } = "uh";
     /// <summary>Tipo Runa: mana gasta por runa. 0 = usa o valor padrão da runa.</summary>
     public int RuneMana { get; set; }
+    /// <summary>Tipo Munição: com a ethereal spear, faz só uma a cada 30 minutos.</summary>
+    public bool SpearEvery30Min { get; set; }
+
+    /// <summary>Regra de runa ou de munição (as duas funcionam do mesmo jeito).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsSpell => Kind is RuleKind.Rune or RuleKind.Ammo;
+
+    /// <summary>Munição ethereal spear com "uma a cada 30 minutos" marcado.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool UsesSpearTimer => Kind == RuleKind.Ammo && SpearEvery30Min && RuneId == Runes.SpearId;
+
+    /// <summary>Tempo entre uma ethereal spear e a próxima, com "uma a cada 30 minutos" marcado.</summary>
+    public const int SpearTimerMs = 30 * 60_000;
+
+    /// <summary>"runa" ou "munição", para as mensagens.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string SpellNoun => Kind == RuleKind.Ammo ? "munição" : "runa";
 
     /// <summary>Mana gasta por runa (a escolhida na regra ou a padrão da runa).</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -104,6 +123,11 @@ public class KeyRule
     /// <summary>Tipo Comida: depois de "You are full." (ou sem comida), volta a tentar num tempo sorteado entre estes.</summary>
     public int FoodPauseMinMs { get; set; } = 120_000;
     public int FoodPauseMaxMs { get; set; } = 240_000;
+
+    /// <summary>Tipo Fazer food: para se algum montinho das imagens de comida, na área da comida, passar de 10.
+    /// Só vale com imagens e área escolhidas.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasStackLimit => Kind == RuleKind.MakeFood && FoodImages.Count > 0 && (FoodX != 0 || FoodY != 0);
 
     [System.Text.Json.Serialization.JsonIgnore]
     public Rectangle FoodRect => new(FoodX, FoodY, Math.Max(1, FoodW), Math.Max(1, FoodH));
@@ -268,10 +292,15 @@ public class KeyRule
             case RuleKind.Timed:
                 return $"{off}{Name}: {Key} {every}";
             case RuleKind.MakeFood:
-                return $"{off}{Name}: fazer food na hotkey {HotkeyWriter.Label(Key)}, {every}, se capacity >= {MakeFoodMinCap}";
+                return $"{off}{Name}: fazer food na hotkey {HotkeyWriter.Label(Key)}, {every}, se capacity >= {MakeFoodMinCap}" +
+                       (HasStackLimit ? $", para se food > 10 na área {FoodX},{FoodY} {FoodW}x{FoodH}" : "");
             case RuleKind.Rune:
                 var rune = Runes.Find(RuneId);
                 return $"{off}{Name}: runa {rune?.Name ?? "?"} na hotkey {Key} (\"{rune?.Words ?? "?"}\", {RuneCost} de mana), {every} enquanto tiver mana";
+            case RuleKind.Ammo:
+                var ammo = Runes.Find(RuneId);
+                return $"{off}{Name}: munição {ammo?.Name ?? "?"} na hotkey {Key} (\"{ammo?.Words ?? "?"}\", {RuneCost} de mana), " +
+                       (UsesSpearTimer ? "uma a cada 30 min" : $"{every} enquanto tiver mana");
             case RuleKind.Food:
                 return $"{off}{Name}: comer ({(FoodImages.Count == 1 ? "1 imagem" : $"{FoodImages.Count} imagens")}) na área {FoodX},{FoodY} {FoodW}x{FoodH}, " +
                        $"clique {every}, volta em {Sec(FoodPauseMinMs)}-{Sec(FoodPauseMaxMs)} s";

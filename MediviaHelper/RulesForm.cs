@@ -382,10 +382,11 @@ public partial class RulesForm : Form
         _timedPanel = BuildTimedPanel();
         _pixelPanel = BuildPixelPanel();
         _runePanel = BuildRunePanel();
+        _ammoPanel = BuildAmmoPanel();
         _foodPanel = BuildFoodPanel();
         _makeFoodPanel = BuildMakeFoodPanel();
         _host = new Panel { Dock = DockStyle.Fill };
-        _host.Controls.AddRange(new Control[] { side, _timedPanel, _pixelPanel, _runePanel, _foodPanel, _makeFoodPanel });
+        _host.Controls.AddRange(new Control[] { side, _timedPanel, _pixelPanel, _runePanel, _ammoPanel, _foodPanel, _makeFoodPanel });
 
         var right = new TableLayoutPanel { Dock = DockStyle.Right, Width = 490, ColumnCount = 1, RowCount = 3 };
         right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -1110,7 +1111,7 @@ public partial class RulesForm : Form
     /// <summary>Mostra a cor atual do pixel no jogo e se a regra dispararia agora.</summary>
     void UpdateLive()
     {
-        if (Selected is { Kind: RuleKind.Timed or RuleKind.Rune or RuleKind.Food or RuleKind.MakeFood } k) { UpdateLiveKind(k); return; }
+        if (Selected is { Kind: RuleKind.Timed or RuleKind.Rune or RuleKind.Ammo or RuleKind.Food or RuleKind.MakeFood } k) { UpdateLiveKind(k); return; }
         if (Selected is not { } r || (r.Trigger == TriggerKind.Always && !r.HasBlockImage && !r.HasRequire))
         {
             _liveSwatch.Visible = false;
