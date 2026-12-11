@@ -120,12 +120,16 @@ public class ReplicaForm : Form
         var align = new ToolStripMenuItem("Manter personagens alinhados (pela maior janela)") { CheckOnClick = true };
         align.Click += (_, _) => { _cfg.AlignCharacters = align.Checked; SettingsChanged?.Invoke(); };
         m.Items.Add(align);
+        var autoOpen = new ToolStripMenuItem("Reabrir estas janelas ao abrir o programa") { CheckOnClick = true };
+        autoOpen.Click += (_, _) => { _cfg.AutoOpenOnStart = autoOpen.Checked; _cfg.Save(); };
+        m.Items.Add(autoOpen);
         m.Opening += (_, _) =>
         {
             go.Checked = _cfg.ShowGoButton;
             click.Checked = _cfg.ClickToActivate;
             lockItem.Checked = _cfg.Locked;
             align.Checked = _cfg.AlignCharacters;
+            autoOpen.Checked = _cfg.AutoOpenOnStart;
         };
 
         m.Items.Add(new ToolStripSeparator());

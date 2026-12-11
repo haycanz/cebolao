@@ -338,6 +338,10 @@ public class AppConfig
     /// <summary>No 2º aviso de "sem blank rune", manda Ctrl+Q (deslogar) para a janela do personagem.</summary>
     public bool LogoutOnNoRune { get; set; } = true;
     public bool AlignCharacters { get; set; } = true;
+    /// <summary>Última versão cujas novidades já foram mostradas (ex.: "1.7.0").</summary>
+    public string LastSeenVersion { get; set; } = "";
+    /// <summary>Não havia config: primeira vez que o programa abre neste computador.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsNew { get; private set; }
     /// <summary>Atalho global que liga/desliga a automação em todos os personagens, ex.: "Pause" ou "Ctrl+F9".</summary>
     public string ToggleAllHotkey { get; set; } = "Pause";
     public List<KeyRule> Rules { get; set; } = new();
@@ -365,7 +369,7 @@ public class AppConfig
         }
         catch { /* config corrompida: começa do zero */ }
         // primeira vez (sem config): já abre no tema Medivia. Configs antigas sem ThemeName continuam no que usavam.
-        return new AppConfig { ThemeName = nameof(ThemeKind.Medivia) };
+        return new AppConfig { ThemeName = nameof(ThemeKind.Medivia), IsNew = true };
     }
 
     public void Save()

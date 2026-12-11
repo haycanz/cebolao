@@ -22,7 +22,7 @@ public class MainForm : Form
 
     readonly TextBox _filter;
     readonly ListView _windows;
-    readonly CheckBox _chkGo, _chkClick, _chkLock, _chkAuto, _chkAlert, _chkAlign, _chkRune, _chkLogout;
+    readonly CheckBox _chkAlert, _chkLogout;
     readonly Label _status;
     bool _suppressCheck;
 
@@ -49,19 +49,17 @@ public class MainForm : Form
         if (AppIcon.Value != null) Icon = AppIcon.Value;
         Font = new Font("Segoe UI", 9f);
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(640, 800);
+        ClientSize = new Size(600, 700);
         MinimumSize = new Size(460, 600);
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), ColumnCount = 1, RowCount = 7 };
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), ColumnCount = 1, RowCount = 5 };
         // coluna com a largura da janela (sem isso ela cresce até caber a linha mais larga e passa da borda)
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // filtro
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // filtro + botões
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // personagens (altura conforme a quantidade)
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // botões
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // opções
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));   // teclas automáticas + log (fica com o resto)
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // status
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         // filtro
         var top = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true }; // quebra se faltar espaço
@@ -89,9 +87,9 @@ public class MainForm : Form
         _windows = new ListView
         {
             Dock = DockStyle.Fill, View = View.Details, CheckBoxes = true, FullRowSelect = true,
-            HeaderStyle = ColumnHeaderStyle.Nonclickable, MultiSelect = false, HideSelection = false,
+            HeaderStyle = ColumnHeaderStyle.None, MultiSelect = false, HideSelection = false,
         };
-        _windows.Columns.Add("Marque para mostrar as janelas (duplo clique = ir para o jogo)", 420);
+        _windows.Columns.Add("", 420);
         _windows.ItemChecked += OnWindowChecked;
         _windows.DoubleClick += (_, _) => { if (SelectedWindow is { } w) Native.Activate(w.Hwnd); };
         // a coluna acompanha a largura da lista; ajusta depois do layout terminar (senão pega a largura antiga
@@ -100,38 +98,32 @@ public class MainForm : Form
         _windowsBox = Section("Personagens", _windows);
         root.Controls.Add(_windowsBox);
 
-        // botões
-        var btns = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
-        var edit = new Button { Text = "Editar regiões...", AutoSize = true };
-        edit.Click += (_, _) => EditRegions(SelectedWindow?.Hwnd, null);
-        var save = new Button { Text = "💾 Salvar posições", AutoSize = true };
-        save.Click += (_, _) => SaveAllPositions();
-        var reset = new Button { Text = "Voltar todas p/ posição salva", AutoSize = true };
-        reset.Click += (_, _) =>
+        // opções (o resto fica no clique direito e nos botões das janelas dos recortes)
+        var opts = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true };
+        _chkAlert = new CheckBox
         {
-            foreach (var r in _replicas.ToList()) ResetToSaved(r, align: false);
-            RebuildRel(); AlignAll(); UpdateDirty();
+            Text = "Alertas", AutoSize = true,
+            Checked = _cfg.ShowFocusAlert || _cfg.ShowRuneAlert, Margin = new Padding(3, 3, 16, 3),
         };
-        btns.Controls.AddRange(new Control[] { edit, save, reset });
-        root.Controls.Add(btns);
-
-        // opções
-        var opts = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false };
-        _chkGo = new CheckBox { Text = "Mostrar botões salvar/travar/editar na maior janela de cada personagem", AutoSize = true, Checked = _cfg.ShowGoButton };
-        _chkClick = new CheckBox { Text = "Clicar numa janela leva para o jogo daquele personagem", AutoSize = true, Checked = _cfg.ClickToActivate };
-        _chkLock = new CheckBox { Text = "Travar posições (arrastar move todas; Ctrl+arrastar só o personagem)", AutoSize = true, Checked = _cfg.Locked };
-        _chkAuto = new CheckBox { Text = "Reabrir janelas automaticamente ao iniciar", AutoSize = true, Checked = _cfg.AutoOpenOnStart };
-        _chkGo.CheckedChanged += (_, _) => { _cfg.ShowGoButton = _chkGo.Checked; OnSettingsChanged(); };
-        _chkClick.CheckedChanged += (_, _) => { _cfg.ClickToActivate = _chkClick.Checked; OnSettingsChanged(); };
-        _chkLock.CheckedChanged += (_, _) => { _cfg.Locked = _chkLock.Checked; OnSettingsChanged(); };
-        _chkAuto.CheckedChanged += (_, _) => { _cfg.AutoOpenOnStart = _chkAuto.Checked; _cfg.Save(); };
-        _chkAlert = new CheckBox { Text = "Alerta piscando quando o jogo estiver minimizado (imagem congelada)", AutoSize = true, Checked = _cfg.ShowFocusAlert };
-        _chkAlert.CheckedChanged += (_, _) => { _cfg.ShowFocusAlert = _chkAlert.Checked; _cfg.Save(); UpdateFocusAlerts(); };
-        _chkRune = new CheckBox { Text = "Alerta azul quando o char estiver sem blank rune", AutoSize = true, Checked = _cfg.ShowRuneAlert };
-        _chkRune.CheckedChanged += (_, _) => { _cfg.ShowRuneAlert = _rune.Enabled = _chkRune.Checked; _cfg.Save(); UpdateFocusAlerts(); };
-        _rune.Enabled = _cfg.ShowRuneAlert;
-        _chkLogout = new CheckBox { Text = $"Deslogar (Ctrl+Q) no {RuneWatcher.LimitWarnings}º aviso de char sem blank rune", AutoSize = true, Checked = _cfg.LogoutOnNoRune };
-        _chkLogout.CheckedChanged += (_, _) => { _cfg.LogoutOnNoRune = _chkLogout.Checked; _cfg.Save(); };
+        _chkAlert.CheckedChanged += (_, _) =>
+        {
+            _cfg.ShowFocusAlert = _cfg.ShowRuneAlert = _chkAlert.Checked;
+            _cfg.Save(); UpdateRuneWatch(); UpdateFocusAlerts();
+        };
+        _cfg.ShowRuneAlert = _cfg.ShowFocusAlert = _chkAlert.Checked;
+        var tips = new ToolTip { AutoPopDelay = 15000 };
+        tips.SetToolTip(_chkAlert, "Pisca uma faixa em cima das janelas do personagem quando:\n" +
+                                   "• o jogo está minimizado (a imagem fica congelada);\n" +
+                                   "• o char está sem blank rune (\"You need a magic item to cast this spell.\").\n" +
+                                   "Clicar na faixa leva para o jogo.");
+        _chkLogout = new CheckBox { Text = "Deslogar", AutoSize = true, Checked = _cfg.LogoutOnNoRune };
+        tips.SetToolTip(_chkLogout, "Desloga o char (aperta Ctrl+Q) quando acabam as blank runes:\n" +
+                                    $"no {RuneWatcher.LimitWarnings}º aviso de \"You need a magic item to cast this spell.\".\n" +
+                                    "Funciona mesmo com os Alertas desligados.");
+        _chkLogout.CheckedChanged += (_, _) => { _cfg.LogoutOnNoRune = _chkLogout.Checked; _cfg.Save(); UpdateRuneWatch(); };
+        // procura o "You need a magic item" se precisar para o alerta azul OU para deslogar (cada um funciona sozinho)
+        void UpdateRuneWatch() => _rune.Enabled = _cfg.ShowRuneAlert || _cfg.LogoutOnNoRune;
+        UpdateRuneWatch();
         string CharName(IntPtr hwnd) =>
             AutoEngine.ShortTitle(_replicas.FirstOrDefault(r => r.SourceHwnd == hwnd)?.WindowTitle ?? Native.GetTitle(hwnd));
         _rune.Started += hwnd =>
@@ -149,19 +141,11 @@ public class MainForm : Form
             AddLog($"{name} DESLOGADO com Ctrl+Q ({RuneWatcher.LimitWarnings} avisos de char sem blank rune)", fancy: true);
             await AutoEngine.PressComboAsync(hwnd, Keys.ControlKey, Keys.Q);
         };
-        _chkAlign = new CheckBox { Text = "Manter personagens alinhados (pela maior janela, ex.: boneco)", AutoSize = true, Checked = _cfg.AlignCharacters };
-        _chkAlign.CheckedChanged += (_, _) =>
-        {
-            _cfg.AlignCharacters = _chkAlign.Checked; _cfg.Save();
-            if (_cfg.AlignCharacters) { RebuildRel(); AlignAll(); UpdateDirty(); }
-        };
-        opts.Controls.AddRange(new Control[] { _chkGo, _chkClick, _chkLock, _chkAlign, _chkAlert, _chkRune, _chkLogout, _chkAuto });
+        opts.Controls.AddRange(new Control[] { _chkAlert, _chkLogout });
         var optsPanel = Section("Opções", opts);
         root.Controls.Add(optsPanel);
         // painel do tema Medivia: altura = a das opções (a linha da tabela é "AutoSize")
         if (optsPanel is GamePanel gp) Load += (_, _) => gp.Height = opts.PreferredSize.Height + gp.Padding.Vertical + gp.Body.Padding.Vertical;
-        // largura mínima da janela: a opção mais comprida precisa caber inteira (os botões quebram de linha)
-        Load += (_, _) => FitMinimumWidth(opts);
 
         // teclas automáticas
         _engine = new AutoEngine(_cfg, () => FindWindows().Select(w => new AutoEngine.Target(w.Hwnd, w.Title)).ToList());
@@ -227,17 +211,9 @@ public class MainForm : Form
         _watch.Tick += (_, _) => Watchdog();
         _focusTimer.Tick += (_, _) => UpdateFocusAlerts();
         Load += (_, _) => OnStart();
+        // depois de atualizar: mostra o que mudou (com a janela principal já na tela)
+        Shown += (_, _) => BeginInvoke(() => Changelog.ShowIfUpdated(this, _cfg));
         Theme.StyleForm(this);
-    }
-
-    /// <summary>Não deixa a janela ficar mais estreita que a opção (caixinha) mais comprida.</summary>
-    void FitMinimumWidth(Control opts)
-    {
-        int widest = opts.Controls.Cast<Control>().Select(c => c.PreferredSize.Width + c.Margin.Horizontal).DefaultIfEmpty(0).Max();
-        // quanto sobra dos dois lados: distância do painel de opções até a borda esquerda da janela (vale igual à direita)
-        int side = PointToClient(opts.PointToScreen(Point.Empty)).X;
-        int client = widest + side * 2 + 4;
-        MinimumSize = new Size(Math.Max(380, client + (Width - ClientSize.Width)), MinimumSize.Height);
     }
 
     /// <summary>No tema Medivia, põe o controle dentro de um painel com barra de título (como as janelinhas do jogo).</summary>
@@ -337,7 +313,7 @@ public class MainForm : Form
         else
         {
             rowH = _windows.Font.Height + 4;
-            headerH = _windows.Font.Height + 8;
+            headerH = 0; // lista sem cabeçalho
         }
         int border = _windows.Height - _windows.ClientSize.Height;
         int listH = headerH + rows * rowH + border + 6;
@@ -362,11 +338,24 @@ public class MainForm : Form
     {
         if (_cfg.Regions.Count == 0)
         {
-            MessageBox.Show(this,
-                "Você ainda não marcou nenhuma região.\n\nClique em \"Editar regiões...\" para marcar " +
-                "(por exemplo: tela do jogo, barra de vida/mana, cooldown). Só precisa fazer isso uma vez.",
-                Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
-            BeginInvoke(SyncListChecks);
+            // primeira vez: abre o editor de recortes direto (não há botão para isso na tela principal)
+            BeginInvoke(() =>
+            {
+                SyncListChecks();
+                MessageBox.Show(this,
+                    "Você ainda não marcou nenhum recorte.\n\nVou abrir o editor para você marcar as partes do jogo " +
+                    "que quer ver (por exemplo: tela do jogo, barra de vida/mana, cooldown). Só precisa fazer isso uma vez.\n\n" +
+                    "Depois dá para editar pelo botão ✎ ou pelo clique direito em cima de um recorte.",
+                    Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                EditRegions(w.Hwnd, null);
+                if (_cfg.Regions.Any(r => r.Enabled) && Native.IsWindow(w.Hwnd))
+                {
+                    OpenReplicas(w);
+                    SyncListChecks();
+                    SaveOpenWindows();
+                    UpdateStatus();
+                }
+            });
             return;
         }
         int windowIndex = _replicas.Select(r => r.SourceHwnd).Distinct().Count();
@@ -514,7 +503,7 @@ public class MainForm : Form
         rep.SaveRequested += SaveAllPositions;
         rep.ResetRequested += ResetToSaved;
         rep.ShowMainRequested += ShowMain;
-        rep.SettingsChanged += () => { SyncChecks(); OnSettingsChanged(); };
+        rep.SettingsChanged += OnSettingsChanged;
         rep.FormClosed += (_, _) => { _replicas.Remove(rep); SyncListChecks(); UpdateStatus(); };
         _replicas.Add(rep);
         return rep;
@@ -645,14 +634,6 @@ public class MainForm : Form
             r.Invalidate();
         }
         _cfg.Save();
-    }
-
-    void SyncChecks()
-    {
-        _chkGo.Checked = _cfg.ShowGoButton;
-        _chkClick.Checked = _cfg.ClickToActivate;
-        _chkLock.Checked = _cfg.Locked;
-        _chkAlign.Checked = _cfg.AlignCharacters;
     }
 
     void SyncListChecks()
