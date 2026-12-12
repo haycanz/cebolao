@@ -218,6 +218,34 @@ public sealed class ImageFinder
         }
     }
 
+    /// <summary>
+    /// Itens (comida): o centro do desenho de cada achado cujo CENTRO está em <paramref name="area"/>. O desenho
+    /// pode passar um pouco da borda: um montinho grande na última coluna da mochila sai uns pixels da área
+    /// marcada, e exigir o desenho inteiro dentro dela fazia esse montinho sumir.
+    /// </summary>
+    public IEnumerable<Point> FindCenters(Bitmap shot, Rectangle area)
+    {
+        var wide = Rectangle.FromLTRB(area.Left - Drawn.Width, area.Top - Drawn.Height, area.Right + Drawn.Width, area.Bottom + Drawn.Height);
+        foreach (var at in FindAll(shot, wide))
+        {
+            var c = new Point(at.X + KeyCenter.X, at.Y + KeyCenter.Y);
+            if (area.Contains(c)) yield return c;
+        }
+    }
+
+    /// <summary>Como <see cref="FindAny"/>, para comida: devolve a primeira imagem achada e o centro do desenho (ver <see cref="FindCenters"/>).</summary>
+    public static (string? Path, Point Center, List<string> Bad) FindAnyItem(IEnumerable<string> paths, Bitmap shot, Rectangle area)
+    {
+        var bad = new List<string>();
+        foreach (var p in paths)
+        {
+            var f = Load(p);
+            if (f == null) { bad.Add(p); continue; }
+            foreach (var c in f.FindCenters(shot, area)) return (p, c, bad);
+        }
+        return (null, default, bad);
+    }
+
     /// <summary>Os pixels do print (ARGB) e a largura de uma linha.</summary>
     static (int[] Px, int Stride) Pixels(Bitmap shot)
     {
@@ -325,9 +353,8 @@ public sealed class ImageFinder
         }
         var items = new List<(string Food, Point At)>();
         foreach (var (food, f) in finders.OrderByDescending(x => x.F.KeyCount))
-            foreach (var at in f.FindAll(shot, area))
+            foreach (var c in f.FindCenters(shot, area))
             {
-                var c = new Point(at.X + f.KeyCenter.X, at.Y + f.KeyCenter.Y);
                 if (items.Any(s => Math.Abs(s.At.X - c.X) < SameSlot && Math.Abs(s.At.Y - c.Y) < SameSlot)) continue; // mesmo item
                 items.Add((food, c));
             }

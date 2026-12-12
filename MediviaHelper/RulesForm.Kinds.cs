@@ -641,9 +641,8 @@ public partial class RulesForm
     /// <summary>Procura a comida no print: (imagem achada, centro dela) ou null.</summary>
     static (string Path, Point Center)? FindFood(KeyRule r, Bitmap shot)
     {
-        var (hit, at, _) = ImageFinder.FindAny(r.FoodImages, shot, r.FoodRect);
-        if (hit == null || ImageFinder.Load(hit) is not { } f) return null;
-        return (hit, new Point(at.X + f.KeyCenter.X, at.Y + f.KeyCenter.Y));
+        var (hit, c, _) = ImageFinder.FindAnyItem(r.FoodImages, shot, r.FoodRect);
+        return hit == null ? null : (hit, c);
     }
 
     void TestFood(KeyRule r)

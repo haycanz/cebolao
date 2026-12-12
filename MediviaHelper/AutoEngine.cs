@@ -534,7 +534,7 @@ public sealed class AutoEngine : IDisposable
             Post($"\"You are full.\" na tela → {name}  [{r.Name}]  parou de comer, volta em {KeyRule.Sec(p)} s");
             return false;
         }
-        var (hit, at, bad) = ImageFinder.FindAny(r.FoodImages, shot, r.FoodRect);
+        var (hit, c, bad) = ImageFinder.FindAnyItem(r.FoodImages, shot, r.FoodRect);
         foreach (var b in bad) PostOnce($"[{r.Name}] não consegui abrir a imagem da comida: {b}");
         if (hit == null)
         {
@@ -544,8 +544,6 @@ public sealed class AutoEngine : IDisposable
             return false;
         }
         _noFoodWarned.Remove(key);
-        var f = ImageFinder.Load(hit)!;
-        var c = new Point(at.X + f.KeyCenter.X, at.Y + f.KeyCenter.Y); // meio do desenho da comida
         Click(t.Hwnd, true, c);
         _busy[t.Hwnd] = Task.Delay(150);
         int delay = RandomDelay(r);

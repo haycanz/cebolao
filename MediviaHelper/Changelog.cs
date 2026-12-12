@@ -11,6 +11,11 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 7, 7), new Item[]
+        {
+            new("Fazer food", "a trava de parar com mais de 10 food agora enxerga a comida da última coluna da mochila. Antes, um montinho grande ali passava um pouquinho da borda da área marcada, o programa não via e continuava fazendo food."),
+            new("Comer food e Stack food", "também acham a comida que fica encostada na borda da área."),
+        }),
         new(new Version(1, 7, 6), new Item[]
         {
             new("Stack food", "não confunde mais um montinho (ex.: 4 maçãs) com duas comidas separadas. Antes ele arrastava o montinho errado, achava que não tinha juntado e parava de empilhar."),
