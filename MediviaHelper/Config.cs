@@ -129,6 +129,13 @@ public class KeyRule
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HasStackLimit => Kind == RuleKind.MakeFood && FoodImages.Count > 0 && (FoodX != 0 || FoodY != 0);
 
+    /// <summary>Tipo Fazer food: depois de fazer, arrasta (com Ctrl) a food nova até o montinho igual na área.</summary>
+    public bool StackFood { get; set; }
+
+    /// <summary>Tem imagens de comida e área escolhida (para empilhar).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool CanStackFood => Kind == RuleKind.MakeFood && StackFood && FoodImages.Count > 0 && (FoodX != 0 || FoodY != 0);
+
     [System.Text.Json.Serialization.JsonIgnore]
     public Rectangle FoodRect => new(FoodX, FoodY, Math.Max(1, FoodW), Math.Max(1, FoodH));
     /// <summary>Título da janela (personagem). Vazio = todas as janelas encontradas.</summary>
@@ -293,7 +300,8 @@ public class KeyRule
                 return $"{off}{Name}: {Key} {every}";
             case RuleKind.MakeFood:
                 return $"{off}{Name}: fazer food na hotkey {HotkeyWriter.Label(Key)}, {every}, se capacity >= {MakeFoodMinCap}" +
-                       (HasStackLimit ? $", para se food > 10 na área {FoodX},{FoodY} {FoodW}x{FoodH}" : "");
+                       (HasStackLimit ? $", para se food > 10 na área {FoodX},{FoodY} {FoodW}x{FoodH}" : "") +
+                       (CanStackFood ? ", empilha a food nova" : "");
             case RuleKind.Rune:
                 var rune = Runes.Find(RuneId);
                 return $"{off}{Name}: runa {rune?.Name ?? "?"} na hotkey {Key} (\"{rune?.Words ?? "?"}\", {RuneCost} de mana), {every} enquanto tiver mana";

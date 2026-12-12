@@ -171,6 +171,8 @@ public class MainForm : Form
         _updateBtn = new Button { Text = $"Atualizar (v{Updater.Text(Updater.Current)})", AutoSize = true, Margin = new Padding(10, 3, 3, 3) };
         _updateBtn.Click += async (_, _) => await CheckForUpdate();
         autoTop.Controls.Add(_updateBtn);
+        // o botão não muda de tamanho com o texto (senão pula para a linha de baixo): textos curtos e largura fixa
+        Load += (_, _) => _updateBtn.MinimumSize = new Size(_updateBtn.Width, 0);
         autoTop.Controls.Add(_pauseHint);
         // ligar/desligar a automação em cada personagem
         _charPanel = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 2) };
@@ -975,7 +977,7 @@ public class MainForm : Form
             {
                 _updateNotice.Text = $"Programa desatualizado: tem a versão {Updater.Text(latest!.Version)} (a sua é {Updater.Text(Updater.Current)}). Clique aqui ou em Atualizar.";
                 _updateNotice.ForeColor = Theme.Bad;
-                _updateBtn.Text = $"Atualizar para v{Updater.Text(latest.Version)}";
+                _updateBtn.Text = $"Atualizar p/ v{Updater.Text(latest.Version)}";
                 _updateBtnText = _updateBtn.Text;
             }
         }
@@ -989,7 +991,7 @@ public class MainForm : Form
     {
         string old = _updateBtnText ?? _updateBtn.Text;
         _updateBtn.Enabled = false;
-        _updateBtn.Text = "Procurando versão nova...";
+        _updateBtn.Text = "Procurando...";
         try
         {
             Updater.Release? latest;
@@ -1019,7 +1021,7 @@ public class MainForm : Form
             var dest = Updater.NewPath;
             try
             {
-                await Updater.DownloadAsync(latest, dest, new Progress<int>(p => _updateBtn.Text = $"Baixando... {p}%"));
+                await Updater.DownloadAsync(latest, dest, new Progress<int>(p => _updateBtn.Text = $"Baixando {p}%"));
                 Updater.Install(dest);
             }
             catch (Exception ex)

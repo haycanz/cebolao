@@ -244,10 +244,22 @@ public sealed class ImageFinder
     /// </summary>
     public static Stack ReadStack(Bitmap shot, Point center)
     {
+        var (on, glyphs) = Glyphs(shot, center);
+        if (glyphs.Count <= 1) return Stack.Under10;
+        if (glyphs.Count == 2 && IsOne(on, glyphs[0]) && IsZero(on, glyphs[1])) return Stack.Ten;
+        return Stack.Over10;
+    }
+
+    /// <summary>Quantos algarismos tem o número do montinho (0 = sem número, 1 item; 3 = 100, cheio).</summary>
+    public static int Digits(Bitmap shot, Point center) => Glyphs(shot, center).List.Count;
+
+    /// <summary>Os algarismos do número do montinho do item com o desenho centrado em <paramref name="center"/>.</summary>
+    static (bool[,] On, List<(int X0, int X1, int Y0, int Y1)> List) Glyphs(Bitmap shot, Point center)
+    {
         var box = Rectangle.Intersect(
             Rectangle.FromLTRB(center.X - 6, center.Y + 2, center.X + 20, center.Y + 20),
             new Rectangle(0, 0, shot.Width, shot.Height));
-        if (box.Width <= 0 || box.Height <= 0) return Stack.Under10;
+        if (box.Width <= 0 || box.Height <= 0) return (new bool[0, 0], new());
         var on = new bool[box.Width, box.Height];
         for (int y = 0; y < box.Height; y++)
             for (int x = 0; x < box.Width; x++)
@@ -274,9 +286,31 @@ public sealed class ImageFinder
                 start = -1;
             }
         }
-        if (glyphs.Count <= 1) return Stack.Under10;
-        if (glyphs.Count == 2 && IsOne(on, glyphs[0]) && IsZero(on, glyphs[1])) return Stack.Ten;
-        return Stack.Over10;
+        return (on, glyphs);
+    }
+
+    /// <summary>
+    /// Para cada imagem, os itens que ela acha na área (centro do desenho de cada um, sem repetir o mesmo item).
+    /// Itens achados pela mesma imagem são a mesma comida (o número do montinho não entra na comparação).
+    /// </summary>
+    public static (List<List<Point>> Groups, List<string> Bad) ItemsByImage(IEnumerable<string> paths, Bitmap shot, Rectangle area)
+    {
+        var bad = new List<string>();
+        var groups = new List<List<Point>>();
+        foreach (var p in paths)
+        {
+            var f = Load(p);
+            if (f == null) { bad.Add(p); continue; }
+            var items = new List<Point>();
+            foreach (var at in f.FindAll(shot, area))
+            {
+                var c = new Point(at.X + f.KeyCenter.X, at.Y + f.KeyCenter.Y);
+                if (items.Any(s => Math.Abs(s.X - c.X) <= 8 && Math.Abs(s.Y - c.Y) <= 8)) continue; // 1 pixel ao lado
+                items.Add(c);
+            }
+            groups.Add(items);
+        }
+        return (groups, bad);
     }
 
     /// <summary>

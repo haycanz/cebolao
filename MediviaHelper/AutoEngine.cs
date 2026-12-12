@@ -371,6 +371,7 @@ public sealed class AutoEngine : IDisposable
                 int delay = RandomDelay(r);
                 _next[key] = Now() + delay;
                 Post($"{HotkeyWriter.Label(r.Key)} (fazer food, capacity {cap}) → {name}  [{r.Name}]  próx. em {KeyRule.Sec(delay)} s");
+                if (r.CanStackFood) await StackFoodAsync(r, t, name);
             }
             catch (Exception ex)
             {
@@ -378,6 +379,36 @@ public sealed class AutoEngine : IDisposable
                 PostOnce($"[{r.Name}] erro ao ler a capacity: {ex.Message}");
             }
         });
+    }
+
+    /// <summary>
+    /// Empilhar food: espera a food nova aparecer e, se tiver dois montinhos da mesma comida na área, arrasta o menor
+    /// (a food que acabou de ser feita: sem número, ou 5 na maçã) até o outro, segurando o Ctrl para ir o montinho
+    /// inteiro. A food nova entra no começo da mochila, então no empate vai a primeira (de cima, da esquerda).
+    /// </summary>
+    async Task StackFoodAsync(KeyRule r, Target t, string name)
+    {
+        try { await Task.Delay(_rng.Next(800, 1201), _runToken); } catch (OperationCanceledException) { return; }
+        if (_runToken.IsCancellationRequested) return;
+        using var shot = Native.CaptureClient(t.Hwnd);
+        if (shot == null) return; // minimizada
+        var (groups, bad) = ImageFinder.ItemsByImage(r.FoodImages, shot, r.FoodRect);
+        foreach (var b in bad) PostOnce($"[{r.Name}] não consegui abrir a imagem da comida: {b}");
+        foreach (var g in groups)
+        {
+            if (g.Count < 2) continue;
+            var items = g.Select(p => (At: p, Digits: ImageFinder.Digits(shot, p)))
+                         .OrderBy(i => i.Digits).ThenBy(i => i.At.Y / 8).ThenBy(i => i.At.X).ToList();
+            var from = items[0];
+            // destino: o maior montinho que não está cheio (100 = 3 algarismos)
+            var to = items.Skip(1).Where(i => i.Digits < 3).OrderByDescending(i => i.Digits).Cast<(Point At, int Digits)?>().FirstOrDefault();
+            if (to == null) continue;
+            if (!Native.IsMediviaWindow(t.Hwnd)) return; // trava: nunca mexe fora do Medivia
+            Native.PostCtrlDrag(t.Hwnd, from.At, to.Value.At);
+            Post($"{name}  [{r.Name}]  empilhou a food: arrastou ({from.At.X},{from.At.Y}) até ({to.Value.At.X},{to.Value.At.Y}) com Ctrl");
+            await Task.Delay(300); // o jogo mover antes da próxima ação
+            return; // um por vez; o resto fica para a próxima food
+        }
     }
 
     /// <summary>Caminho da imagem "You are full." que vem com o programa.</summary>

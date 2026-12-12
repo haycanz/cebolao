@@ -195,6 +195,27 @@ internal static class Native
     public static bool PostMouseUp(IntPtr hWnd, bool right, int x, int y) =>
         PostMessage(hWnd, right ? WM_RBUTTONUP : WM_LBUTTONUP, IntPtr.Zero, PointLParam(x, y));
 
+    /// <summary>
+    /// Arrasta com o botão esquerdo de <paramref name="a"/> até <paramref name="b"/> segurando o Ctrl (move o montinho
+    /// inteiro, sem perguntar a quantidade). Tudo vai junto, sem pausa, pelo mesmo motivo do clique (SDL).
+    /// </summary>
+    public static void PostCtrlDrag(IntPtr hWnd, Point a, Point b)
+    {
+        const int ctrl = MK_CONTROL;
+        PostKeyDown(hWnd, Keys.ControlKey);
+        PostMouseMove(hWnd, a.X, a.Y, ctrl);
+        PostMessage(hWnd, WM_LBUTTONDOWN, (IntPtr)(MK_LBUTTON | ctrl), PointLParam(a.X, a.Y));
+        const int steps = 6;
+        for (int i = 1; i <= steps; i++)
+        {
+            int x = a.X + (b.X - a.X) * i / steps, y = a.Y + (b.Y - a.Y) * i / steps;
+            PostMouseMove(hWnd, x, y, MK_LBUTTON | ctrl);
+        }
+        PostMessage(hWnd, WM_LBUTTONUP, (IntPtr)ctrl, PointLParam(b.X, b.Y));
+        PostMouseMove(hWnd, b.X, b.Y, ctrl);
+        PostKeyUp(hWnd, Keys.ControlKey);
+    }
+
     // ---------- Atalho global (liga/desliga a automação) ----------
     [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mods, uint vk);
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hWnd, int id);

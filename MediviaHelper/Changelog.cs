@@ -11,6 +11,12 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 7, 1), new Item[]
+        {
+            new("Fazer food: Stack food", "nova caixinha: depois de fazer food, arrasta a food nova (com Ctrl) até o montinho igual na mesma área, para juntar tudo num montinho só."),
+            new("Novidades", "a janela agora fica do tamanho do texto, sem espaço vazio embaixo."),
+            new("Botão Atualizar", "não pula mais para a linha de baixo enquanto procura ou baixa a versão nova."),
+        }),
         new(new Version(1, 7, 0), new Item[]
         {
             new("Tela principal mais limpa", "saíram as opções e botões que já existem nos botões e no clique direito das janelas dos recortes."),
@@ -72,7 +78,7 @@ internal class ChangelogForm : Form
         MinimizeBox = MaximizeBox = false;
         ShowInTaskbar = false;
         ClientSize = new Size(560, 420);
-        MinimumSize = new Size(360, 260);
+        MinimumSize = new Size(360, 200);
 
         var back = Theme.IsMedivia ? Theme.MInput : Theme.Dark ? Color.FromArgb(32, 32, 32) : SystemColors.Window;
         var box = new RichTextBox
@@ -115,6 +121,32 @@ internal class ChangelogForm : Form
         box.Select(0, 0);
         }
 
+        // altura conforme o texto: pouco texto = janela baixa; muito texto = até 75% da tela, com barra de rolagem
+        void FitHeight()
+        {
+            var screen = Screen.FromControl(Owner ?? this).WorkingArea;
+            int max = screen.Height * 3 / 4, min = MinimumSize.Height - (Height - ClientSize.Height);
+            int Needed()
+            {
+                PerformLayout();
+                int last = Math.Max(0, box.TextLength - 1);
+                return box.GetPositionFromCharIndex(last).Y + small.Height + 6 + ClientSize.Height - box.Height; // + margens e barra do OK
+            }
+            int need = Needed();
+            if (need <= max)
+            {
+                // cabe tudo: sem barra de rolagem (o texto fica um pouco mais largo, então mede de novo)
+                box.ScrollBars = RichTextBoxScrollBars.None;
+                need = Needed();
+            }
+            ClientSize = new Size(ClientSize.Width, Math.Clamp(need, min, max));
+            // centraliza de novo em cima do programa (a altura mudou)
+            var parent = Owner?.Bounds ?? screen;
+            Location = new Point(
+                Math.Clamp(parent.X + (parent.Width - Width) / 2, screen.Left, Math.Max(screen.Left, screen.Right - Width)),
+                Math.Clamp(parent.Y + (parent.Height - Height) / 2, screen.Top, Math.Max(screen.Top, screen.Bottom - Height)));
+        }
+
         var textPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(14, 12, 8, 8), BackColor = back };
         textPanel.Controls.Add(box);
 
@@ -128,7 +160,7 @@ internal class ChangelogForm : Form
         Theme.StyleForm(this);
         // o tema pinta as caixas de texto; o fundo do texto continua o escolhido acima
         box.BackColor = textPanel.BackColor = back;
-        Load += (_, _) => Fill();
+        Load += (_, _) => { Fill(); FitHeight(); };
         Shown += (_, _) => ok.Focus();
     }
 }

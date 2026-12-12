@@ -10,6 +10,7 @@ public partial class RulesForm
     // fazer food
     ComboBox _mfKey = null!;
     NumericUpDown _mfMin = null!, _mfMax = null!, _mfCap = null!;
+    CheckBox _mfStack = null!;
     string _capLive = "";
     bool _capBusy;
     /// <summary>Mensagem do último teste / conferência (mostrada junto com o "Agora").</summary>
@@ -154,6 +155,12 @@ public partial class RulesForm
                "Se alguma tiver mais de 10, para de fazer food até ficar com menos de 10. Sem imagens ou sem área, não confere.");
         _makeFoodCtl = FoodImageRows(b);
         b.Text("Ex.: a mochila onde a food cai. Quanto menor a área, mais rápido.");
+
+        _mfStack = new CheckBox { AutoSize = true, Margin = new Padding(3, 8, 3, 2), Text = "Stack food: juntar a food nova no montinho igual" };
+        _mfStack.CheckedChanged += (_, _) => { Edit(r => r.StackFood = _mfStack.Checked); if (!_suppress) RefreshList(); };
+        b.Full(_mfStack);
+        b.Text("Depois de fazer food, procura na mesma área (com as mesmas imagens) duas comidas iguais e arrasta a menor " +
+               "(a que acabou de ser feita) até a outra, segurando o Ctrl. Precisa das imagens e da área escolhidas.");
         return b.Done();
     }
 
@@ -347,6 +354,7 @@ public partial class RulesForm
                     _mfKey.SelectedIndex = Array.FindIndex(HotkeyWriter.KeyChoices, k => k.Equals(r.Key, StringComparison.OrdinalIgnoreCase));
                     SetRange(_mfMin, _mfMax, r.MinDelayMs / 1000m, r.MaxDelayMs / 1000m);
                     _mfCap.Value = Math.Clamp(r.MakeFoodMinCap, 0, 100000);
+                    _mfStack.Checked = r.StackFood;
                     UseFoodControls(_makeFoodCtl);
                     FillFood(r);
                     break;
