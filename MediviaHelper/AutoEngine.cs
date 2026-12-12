@@ -37,6 +37,8 @@ public sealed class AutoEngine : IDisposable
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _lowCap = new();
     // fazer food: parado porque um montinho passou de 10 (regra, janela)
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _bigStack = new();
+    // empilhar food: desligado porque arrastou e não juntou (regra, janela)
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _stackOff = new();
 
     /// <summary>Mensagem curta do que aconteceu (tecla enviada, janela minimizada...).</summary>
     public event Action<string>? Log;
@@ -102,6 +104,7 @@ public sealed class AutoEngine : IDisposable
         _charging.Clear();
         _lowCap.Clear();
         _bigStack.Clear();
+        _stackOff.Clear();
         _runToken = ct;
         _refreshTargets = true;
         while (!ct.IsCancellationRequested)
@@ -327,6 +330,12 @@ public sealed class AutoEngine : IDisposable
             {
                 using var shot = Native.CaptureClient(t.Hwnd);
                 if (shot == null) { _next[key] = Now() + 3000; return; } // minimizada: não dá para ler
+                // food repetida na área (ex.: feita antes, ou com a capacity baixa): junta antes de tudo
+                if (r.CanStackFood && TryStackFood(r, t, shot, name))
+                {
+                    _next[key] = Now() + _rng.Next(1000, 1601);
+                    return;
+                }
                 if (r.HasStackLimit)
                 {
                     var (max, _, bad) = ImageFinder.BiggestStack(r.FoodImages, shot, r.FoodRect);
@@ -381,34 +390,122 @@ public sealed class AutoEngine : IDisposable
         });
     }
 
+    /// <summary>Título da janela "Move Stackable Item" (a que pergunta a quantidade), que vem com o programa.</summary>
+    public static string MoveDialogPath => Path.Combine(AppContext.BaseDirectory, "imagens", "move stackable item.png");
+
     /// <summary>
-    /// Empilhar food: espera a food nova aparecer e, se tiver dois montinhos da mesma comida na área, arrasta o menor
-    /// (a food que acabou de ser feita: sem número, ou 5 na maçã) até o outro, segurando o Ctrl para ir o montinho
-    /// inteiro. A food nova entra no começo da mochila, então no empate vai a primeira (de cima, da esquerda).
+    /// Empilhar food: se tiver dois montinhos da mesma comida na área, arrasta o menor (a food que acabou de ser
+    /// feita, ou qualquer outro montinho separado) até o maior. Sem Ctrl (o jogo só vê o Ctrl do teclado de
+    /// verdade): arrastando mais de 1, o jogo abre a janela "Move Stackable Item" já com a quantidade toda marcada,
+    /// e o programa aperta Enter (só se enxergar essa janela). Depois confere se juntou; se não juntou, desliga o
+    /// empilhar nesta janela (para não ficar arrastando sem parar). Devolve true se arrastou.
     /// </summary>
+    bool TryStackFood(KeyRule r, Target t, Bitmap shot, string name)
+    {
+        var key = (r.Id, t.Hwnd);
+        if (_stackOff.ContainsKey(key)) return false;
+        var images = StackImages(r);
+        var (foods, bad) = ImageFinder.ItemsByFood(images, shot, r.FoodRect);
+        foreach (var b in bad) PostOnce($"[{r.Name}] não consegui abrir a imagem da comida: {b}");
+        foreach (var (food, g) in foods)
+        {
+            if (g.Count < 2) continue;
+            // ordem da mochila (a food nova entra no começo)
+            var items = g.Select(p => (At: p, Digits: ImageFinder.Digits(shot, p)))
+                         .OrderBy(i => i.At.Y / 8).ThenBy(i => i.At.X).ToList();
+            // destino: o maior montinho que não está cheio (100 = 3 algarismos); no empate, o primeiro
+            var open = items.Where(i => i.Digits < 3).ToList();
+            if (open.Count < 2) continue;
+            var to = open.OrderByDescending(i => i.Digits).First();
+            // origem: o menor dos outros; no empate, o primeiro
+            var from = open.Where(i => i.At != to.At).OrderBy(i => i.Digits).First();
+            void Stop(string why)
+            {
+                _stackOff[key] = true;
+                Post($"{name}  [{r.Name}]  ATENÇÃO: {why}. Parou de empilhar neste personagem (volta quando religar a automação).");
+            }
+            if (!Native.IsMediviaWindow(t.Hwnd)) return false; // trava: nunca mexe fora do Medivia
+            Native.PostDrag(t.Hwnd, from.At, to.At);
+            Post($"{name}  [{r.Name}]  empilhar {food}: arrastou ({from.At.X},{from.At.Y}) até ({to.At.X},{to.At.Y})");
+            if (from.Digits > 0)
+            {
+                // mais de 1: confirma a janela de quantidade (já vem com tudo marcado)
+                if (!WaitMoveDialog(t.Hwnd)) { Stop($"arrastou {food} mas a janela \"Move Stackable Item\" não apareceu"); return true; }
+                PressKey(t.Hwnd, Keys.Return);
+                Thread.Sleep(400);
+                if (WaitMoveDialog(t.Hwnd, tries: 1))
+                {
+                    PressKey(t.Hwnd, Keys.Escape); // não deixa a janela aberta
+                    Stop("a janela \"Move Stackable Item\" não fechou com Enter");
+                    return true;
+                }
+            }
+            // confere: a quantidade de montinhos dessa comida tem que ter diminuído
+            Thread.Sleep(600);
+            using var after = Native.CaptureClient(t.Hwnd);
+            if (after != null)
+            {
+                var (now, _) = ImageFinder.ItemsByFood(images, after, r.FoodRect);
+                int left = now.TryGetValue(food, out var n) ? n.Count : 0;
+                if (left >= g.Count) Stop($"arrastou mas a {food} não juntou no montinho");
+            }
+            return true; // um por vez; o resto fica para a próxima
+        }
+        return false;
+    }
+
+    /// <summary>Espera a janela "Move Stackable Item" aparecer (tira foto algumas vezes). True se viu.</summary>
+    static bool WaitMoveDialog(IntPtr hwnd, int tries = 4)
+    {
+        var f = ImageFinder.Load(MoveDialogPath);
+        if (f == null) return false;
+        for (int i = 0; i < tries; i++)
+        {
+            Thread.Sleep(250);
+            using var shot = Native.CaptureClient(hwnd);
+            if (shot != null && f.Find(shot) != null) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Toque rápido numa tecla (mesma trava das outras: só no Medivia).</summary>
+    static void PressKey(IntPtr hwnd, Keys k)
+    {
+        if (!Native.IsMediviaWindow(hwnd)) return;
+        Native.PostKeyDown(hwnd, k);
+        Thread.Sleep(Random.Shared.Next(30, 71));
+        Native.PostKeyUp(hwnd, k);
+    }
+
+    /// <summary>
+    /// Imagens para empilhar: as da regra e, na mesma pasta, as outras quantidades da mesma comida (se a lista tem
+    /// "meat_dez", usa também "meat", "meat_dois"...). Sem a imagem da food sozinha não dá para achar a que arrastar.
+    /// </summary>
+    static List<string> StackImages(KeyRule r)
+    {
+        var all = new List<string>(r.FoodImages);
+        try
+        {
+            foreach (var g in r.FoodImages.GroupBy(p => (Dir: Path.GetDirectoryName(p) ?? "", Food: ImageFinder.FoodName(p))))
+            {
+                if (!Directory.Exists(g.Key.Dir)) continue;
+                foreach (var f in Directory.EnumerateFiles(g.Key.Dir, "*.png"))
+                    if (ImageFinder.FoodName(f).Equals(g.Key.Food, StringComparison.OrdinalIgnoreCase) &&
+                        !all.Contains(f, StringComparer.OrdinalIgnoreCase))
+                        all.Add(f);
+            }
+        }
+        catch { } // pasta sem acesso: fica só com as da regra
+        return all;
+    }
+
+    /// <summary>Depois de fazer food: espera a food nova aparecer e empilha.</summary>
     async Task StackFoodAsync(KeyRule r, Target t, string name)
     {
         try { await Task.Delay(_rng.Next(800, 1201), _runToken); } catch (OperationCanceledException) { return; }
         if (_runToken.IsCancellationRequested) return;
         using var shot = Native.CaptureClient(t.Hwnd);
-        if (shot == null) return; // minimizada
-        var (groups, bad) = ImageFinder.ItemsByImage(r.FoodImages, shot, r.FoodRect);
-        foreach (var b in bad) PostOnce($"[{r.Name}] não consegui abrir a imagem da comida: {b}");
-        foreach (var g in groups)
-        {
-            if (g.Count < 2) continue;
-            var items = g.Select(p => (At: p, Digits: ImageFinder.Digits(shot, p)))
-                         .OrderBy(i => i.Digits).ThenBy(i => i.At.Y / 8).ThenBy(i => i.At.X).ToList();
-            var from = items[0];
-            // destino: o maior montinho que não está cheio (100 = 3 algarismos)
-            var to = items.Skip(1).Where(i => i.Digits < 3).OrderByDescending(i => i.Digits).Cast<(Point At, int Digits)?>().FirstOrDefault();
-            if (to == null) continue;
-            if (!Native.IsMediviaWindow(t.Hwnd)) return; // trava: nunca mexe fora do Medivia
-            Native.PostCtrlDrag(t.Hwnd, from.At, to.Value.At);
-            Post($"{name}  [{r.Name}]  empilhou a food: arrastou ({from.At.X},{from.At.Y}) até ({to.Value.At.X},{to.Value.At.Y}) com Ctrl");
-            await Task.Delay(300); // o jogo mover antes da próxima ação
-            return; // um por vez; o resto fica para a próxima food
-        }
+        if (shot != null) TryStackFood(r, t, shot, name);
     }
 
     /// <summary>Caminho da imagem "You are full." que vem com o programa.</summary>

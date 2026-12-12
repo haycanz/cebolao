@@ -196,24 +196,18 @@ internal static class Native
         PostMessage(hWnd, right ? WM_RBUTTONUP : WM_LBUTTONUP, IntPtr.Zero, PointLParam(x, y));
 
     /// <summary>
-    /// Arrasta com o botão esquerdo de <paramref name="a"/> até <paramref name="b"/> segurando o Ctrl (move o montinho
-    /// inteiro, sem perguntar a quantidade). Tudo vai junto, sem pausa, pelo mesmo motivo do clique (SDL).
+    /// Arrasta com o botão esquerdo de <paramref name="a"/> até <paramref name="b"/> (sem tecla nenhuma).
+    /// Tudo vai junto, sem pausa, pelo mesmo motivo do clique (SDL).
     /// </summary>
-    public static void PostCtrlDrag(IntPtr hWnd, Point a, Point b)
+    public static void PostDrag(IntPtr hWnd, Point a, Point b)
     {
-        const int ctrl = MK_CONTROL;
-        PostKeyDown(hWnd, Keys.ControlKey);
-        PostMouseMove(hWnd, a.X, a.Y, ctrl);
-        PostMessage(hWnd, WM_LBUTTONDOWN, (IntPtr)(MK_LBUTTON | ctrl), PointLParam(a.X, a.Y));
+        PostMouseMove(hWnd, a.X, a.Y, 0);
+        PostMouseDown(hWnd, false, a.X, a.Y);
         const int steps = 6;
         for (int i = 1; i <= steps; i++)
-        {
-            int x = a.X + (b.X - a.X) * i / steps, y = a.Y + (b.Y - a.Y) * i / steps;
-            PostMouseMove(hWnd, x, y, MK_LBUTTON | ctrl);
-        }
-        PostMessage(hWnd, WM_LBUTTONUP, (IntPtr)ctrl, PointLParam(b.X, b.Y));
-        PostMouseMove(hWnd, b.X, b.Y, ctrl);
-        PostKeyUp(hWnd, Keys.ControlKey);
+            PostMouseMove(hWnd, a.X + (b.X - a.X) * i / steps, a.Y + (b.Y - a.Y) * i / steps, MK_LBUTTON);
+        PostMouseUp(hWnd, false, b.X, b.Y);
+        PostMouseMove(hWnd, b.X, b.Y, 0);
     }
 
     // ---------- Atalho global (liga/desliga a automação) ----------

@@ -11,6 +11,12 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 7, 2), new Item[]
+        {
+            new("Stack food", "agora reconhece a mesma comida em quantidades diferentes (ex.: 1 meat e o montinho de 10) e junta também quando não está fazendo food, como com a capacity baixa."),
+            new("Stack food", "junta todos os montinhos separados da mesma comida, não só a food que acabou de fazer (confirma sozinho a janela de quantidade)."),
+            new("Stack food", "para sozinho e avisa no registro se arrastar e não juntar."),
+        }),
         new(new Version(1, 7, 1), new Item[]
         {
             new("Fazer food: Stack food", "nova caixinha: depois de fazer food, arrasta a food nova (com Ctrl) até o montinho igual na mesma área, para juntar tudo num montinho só."),

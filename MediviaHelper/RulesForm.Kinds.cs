@@ -159,8 +159,9 @@ public partial class RulesForm
         _mfStack = new CheckBox { AutoSize = true, Margin = new Padding(3, 8, 3, 2), Text = "Stack food: juntar a food nova no montinho igual" };
         _mfStack.CheckedChanged += (_, _) => { Edit(r => r.StackFood = _mfStack.Checked); if (!_suppress) RefreshList(); };
         b.Full(_mfStack);
-        b.Text("Depois de fazer food, procura na mesma área (com as mesmas imagens) duas comidas iguais e arrasta a menor " +
-               "(a que acabou de ser feita) até a outra, segurando o Ctrl. Precisa das imagens e da área escolhidas.");
+        b.Text("Procura na mesma área (com as mesmas imagens) montinhos separados da mesma comida e arrasta o menor até o maior, " +
+               "um por vez, até ficar um montinho só de cada comida. Quando o jogo pergunta a quantidade, confirma com Enter. " +
+               "Se arrastar e não juntar, para de empilhar e avisa no registro.");
         return b.Done();
     }
 

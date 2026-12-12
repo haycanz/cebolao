@@ -290,27 +290,38 @@ public sealed class ImageFinder
     }
 
     /// <summary>
-    /// Para cada imagem, os itens que ela acha na área (centro do desenho de cada um, sem repetir o mesmo item).
-    /// Itens achados pela mesma imagem são a mesma comida (o número do montinho não entra na comparação).
+    /// Os itens de cada comida achados na área (centro do desenho de cada um, sem repetir o mesmo item).
+    /// As imagens são juntadas pelo nome: "meat", "meat_dois", "meat_dez" e "meat2" são todas a comida "meat"
+    /// (o desenho do montinho muda com a quantidade, então cada quantidade tem a sua imagem).
     /// </summary>
-    public static (List<List<Point>> Groups, List<string> Bad) ItemsByImage(IEnumerable<string> paths, Bitmap shot, Rectangle area)
+    public static (Dictionary<string, List<Point>> Foods, List<string> Bad) ItemsByFood(IEnumerable<string> paths, Bitmap shot, Rectangle area)
     {
         var bad = new List<string>();
-        var groups = new List<List<Point>>();
+        var foods = new Dictionary<string, List<Point>>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in paths)
         {
             var f = Load(p);
             if (f == null) { bad.Add(p); continue; }
-            var items = new List<Point>();
+            var key = FoodName(p);
+            if (!foods.TryGetValue(key, out var items)) foods[key] = items = new();
             foreach (var at in f.FindAll(shot, area))
             {
                 var c = new Point(at.X + f.KeyCenter.X, at.Y + f.KeyCenter.Y);
-                if (items.Any(s => Math.Abs(s.X - c.X) <= 8 && Math.Abs(s.Y - c.Y) <= 8)) continue; // 1 pixel ao lado
+                if (items.Any(s => Math.Abs(s.X - c.X) <= 8 && Math.Abs(s.Y - c.Y) <= 8)) continue; // mesmo item
                 items.Add(c);
             }
-            groups.Add(items);
         }
-        return (groups, bad);
+        return (foods, bad);
+    }
+
+    /// <summary>Nome da comida pelo arquivo: tira o que vem depois do "_" e os números do fim ("maca_dez", "maca2" → "maca").</summary>
+    public static string FoodName(string path)
+    {
+        var n = Path.GetFileNameWithoutExtension(path).Trim();
+        int u = n.IndexOf('_');
+        if (u > 0) n = n[..u];
+        var t = n.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', ' ', '-', '(', ')');
+        return t.Length > 0 ? t : n;
     }
 
     /// <summary>
