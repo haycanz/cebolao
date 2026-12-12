@@ -296,22 +296,42 @@ public sealed class ImageFinder
     /// </summary>
     public static (Dictionary<string, List<Point>> Foods, List<string> Bad) ItemsByFood(IEnumerable<string> paths, Bitmap shot, Rectangle area)
     {
-        var bad = new List<string>();
+        var (found, bad) = FindItems(paths, shot, area);
         var foods = new Dictionary<string, List<Point>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (food, c) in found)
+        {
+            if (!foods.TryGetValue(food, out var items)) foods[food] = items = new();
+            items.Add(c);
+        }
+        return (foods, bad);
+    }
+
+    /// <summary>Distância (px) abaixo da qual dois achados são o mesmo quadradinho da mochila (um quadradinho tem ~34 px).</summary>
+    const int SameSlot = 16;
+
+    /// <summary>
+    /// Um achado por item da área (comida e centro do desenho). As imagens maiores (montinhos) são procuradas
+    /// primeiro: a imagem de 1 maçã também aparece dentro de um montinho de 4 maçãs, em cima de cada maçã,
+    /// e se ela ganhasse o item ficaria contado duas vezes e com o centro torto (aí o número do montinho não é lido).
+    /// </summary>
+    static (List<(string Food, Point At)> Items, List<string> Bad) FindItems(IEnumerable<string> paths, Bitmap shot, Rectangle area)
+    {
+        var bad = new List<string>();
+        var finders = new List<(string Food, ImageFinder F)>();
         foreach (var p in paths)
         {
             var f = Load(p);
-            if (f == null) { bad.Add(p); continue; }
-            var key = FoodName(p);
-            if (!foods.TryGetValue(key, out var items)) foods[key] = items = new();
+            if (f == null) bad.Add(p); else finders.Add((FoodName(p), f));
+        }
+        var items = new List<(string Food, Point At)>();
+        foreach (var (food, f) in finders.OrderByDescending(x => x.F.KeyCount))
             foreach (var at in f.FindAll(shot, area))
             {
                 var c = new Point(at.X + f.KeyCenter.X, at.Y + f.KeyCenter.Y);
-                if (items.Any(s => Math.Abs(s.X - c.X) <= 8 && Math.Abs(s.Y - c.Y) <= 8)) continue; // mesmo item
-                items.Add(c);
+                if (items.Any(s => Math.Abs(s.At.X - c.X) < SameSlot && Math.Abs(s.At.Y - c.Y) < SameSlot)) continue; // mesmo item
+                items.Add((food, c));
             }
-        }
-        return (foods, bad);
+        return (items, bad);
     }
 
     /// <summary>Nome da comida pelo arquivo: tira o que vem depois do "_" e os números do fim ("maca_dez", "maca2" → "maca").</summary>
@@ -330,24 +350,14 @@ public sealed class ImageFinder
     /// </summary>
     public static (Stack Max, int Items, List<string> Bad) BiggestStack(IEnumerable<string> paths, Bitmap shot, Rectangle area)
     {
-        var bad = new List<string>();
-        var seen = new List<Point>();
+        var (items, bad) = FindItems(paths, shot, area);
         var max = Stack.Under10;
-        foreach (var p in paths)
+        foreach (var (_, c) in items)
         {
-            var f = Load(p);
-            if (f == null) { bad.Add(p); continue; }
-            foreach (var at in f.FindAll(shot, area))
-            {
-                var c = new Point(at.X + f.KeyCenter.X, at.Y + f.KeyCenter.Y);
-                // o mesmo item achado por outra imagem (ou 1 pixel ao lado): lê uma vez só
-                if (seen.Any(s => Math.Abs(s.X - c.X) <= 8 && Math.Abs(s.Y - c.Y) <= 8)) continue;
-                seen.Add(c);
-                var s = ReadStack(shot, c);
-                if (s > max) max = s;
-            }
+            var s = ReadStack(shot, c);
+            if (s > max) max = s;
         }
-        return (max, seen.Count, bad);
+        return (max, items.Count, bad);
     }
 
     /// <summary>"1": um traço fino em pé (sem a ponta de cima, com a bandeirinha, e sem a base) de até 3 colunas.</summary>

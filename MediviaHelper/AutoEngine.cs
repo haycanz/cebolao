@@ -411,10 +411,12 @@ public sealed class AutoEngine : IDisposable
             if (!Native.IsMediviaWindow(t.Hwnd)) return false; // trava: nunca mexe fora do Medivia
             Native.PostDrag(t.Hwnd, from.At, to.At);
             Post($"{name}  [{r.Name}]  empilhar {food}: arrastou ({from.At.X},{from.At.Y}) até ({to.At.X},{to.At.Y})");
-            if (from.Digits > 0)
+            // mais de 1: confirma a janela de quantidade (já vem com tudo marcado). Mesmo achando que era 1, olha
+            // se ela abriu (o número pode não ter sido lido) para não deixar a janela esperando.
+            bool dialog = WaitMoveDialog(t.Hwnd, tries: from.Digits > 0 ? 4 : 2);
+            if (from.Digits > 0 && !dialog) { Stop($"arrastou {food} mas a janela \"Move Stackable Item\" não apareceu"); return true; }
+            if (dialog)
             {
-                // mais de 1: confirma a janela de quantidade (já vem com tudo marcado)
-                if (!WaitMoveDialog(t.Hwnd)) { Stop($"arrastou {food} mas a janela \"Move Stackable Item\" não apareceu"); return true; }
                 PressKey(t.Hwnd, Keys.Return);
                 Thread.Sleep(400);
                 if (WaitMoveDialog(t.Hwnd, tries: 1))
