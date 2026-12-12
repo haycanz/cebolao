@@ -61,7 +61,7 @@ internal static class OrangeGradient
 }
 
 /// <summary>
-/// Caixinha de marcar com o texto em degradê laranja animado (nomes dos chars em "Teclas automáticas").
+/// Caixinha de marcar com o texto em degradê laranja animado (nomes dos chars em "Auto cast").
 /// Desenhada à mão em todos os temas.
 /// </summary>
 internal class GradientCheckBox : CheckBox

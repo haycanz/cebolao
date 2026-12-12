@@ -60,13 +60,14 @@ public partial class RulesForm : Form
     static readonly string[] ActionNames = { "Apertar tecla", "Clique DIREITO do mouse", "Clique ESQUERDO do mouse" };
     static readonly string[] TriggerNames = { "Sempre (só pelo tempo)", "Quando a cor SUMIR", "Quando a cor APARECER" };
 
-    public RulesForm(IEnumerable<KeyRule> rules, IReadOnlyList<RegionDef> regions, Func<List<AutoEngine.Target>> findWindows)
+    public RulesForm(IEnumerable<KeyRule> rules, IReadOnlyList<RegionDef> regions, Func<List<AutoEngine.Target>> findWindows,
+                     Func<string> toggleKeyText, Action<IWin32Window> changeToggleKey)
     {
         Rules = rules.Select(r => r.Clone()).ToList();
         _regions = regions;
         _findWindows = findWindows;
 
-        Text = "Teclas automáticas";
+        Text = "Auto cast";
         if (AppIcon.Value != null) Icon = AppIcon.Value;
         Font = new Font("Segoe UI", 9f);
         StartPosition = FormStartPosition.CenterParent;
@@ -401,6 +402,10 @@ public partial class RulesForm : Form
         var cancel = new Button { Text = "Cancelar", DialogResult = DialogResult.Cancel, AutoSize = true };
         var ok = new Button { Text = "Salvar", DialogResult = DialogResult.OK, AutoSize = true, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
         buttons.Controls.Add(cancel); buttons.Controls.Add(ok);
+        // tecla que liga/desliga a automação em todos os chars (vale na hora, não depende do Salvar)
+        var toggleKey = new Button { Text = toggleKeyText(), AutoSize = true, Margin = new Padding(3, 3, 24, 3) };
+        toggleKey.Click += (_, _) => { changeToggleKey(this); toggleKey.Text = toggleKeyText(); };
+        buttons.Controls.Add(toggleKey);
         CancelButton = cancel;
 
         Controls.Add(left);

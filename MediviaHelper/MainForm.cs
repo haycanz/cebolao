@@ -30,7 +30,6 @@ public class MainForm : Form
     readonly AutoEngine _engine;
     readonly FlowLayoutPanel _charPanel;   // uma caixinha "ligada" por personagem
     readonly Label _pauseHint;            // aviso quando a tecla liga/desliga todos não pôde ser registrada
-    readonly Button _toggleKeyBtn;        // mostra/troca a tecla liga/desliga todos
     // personagens (título da janela) com a automação ligada; a tecla Pause desliga todos e depois religa os mesmos
     readonly HashSet<string> _activeChars = new();
     HashSet<string> _lastActive = new();
@@ -66,21 +65,16 @@ public class MainForm : Form
         top.Controls.Add(new Label { Text = "Título do jogo contém:", AutoSize = true, Margin = new Padding(0, 7, 4, 0) });
         _filter = new TextBox { Text = _cfg.WindowFilter, Width = 140 };
         _filter.TextChanged += (_, _) => { _cfg.WindowFilter = _filter.Text; };
-        var refresh = new Button { Text = "Atualizar", AutoSize = true };
+        var refresh = new IconButton(IconButton.Refresh) { Margin = new Padding(4, 1, 2, 1) };
+        _iconTips.SetToolTip(refresh, "Procurar os personagens de novo");
         refresh.Click += (_, _) => RefreshWindows();
-        var theme = new Button { Text = "🎨 Tema: " + Theme.Label(Theme.Kind) + " ▾", AutoSize = true, Margin = new Padding(12, 3, 3, 3) };
-        var themeMenu = new ContextMenuStrip();
-        foreach (var k in Enum.GetValues<ThemeKind>())
-        {
-            var item = new ToolStripMenuItem(Theme.Label(k)) { Checked = k == Theme.Kind };
-            item.Click += (_, _) => ChangeTheme(k);
-            themeMenu.Items.Add(item);
-        }
-        Theme.StyleMenu(themeMenu);
-        theme.Click += (_, _) => themeMenu.Show(theme, new Point(0, theme.Height));
+        // atualizar o programa (versão nova no GitHub): fica embaixo do log, à esquerda
+        _updateBtn = new Button { Text = $"Atualizar (v{Updater.Text(Updater.Current)})", AutoSize = true, Margin = new Padding(0, 3, 3, 0) };
+        _updateBtn.Click += async (_, _) => await CheckForUpdate();
+        // o botão não muda de tamanho com o texto (senão pula para a linha de baixo): textos curtos e largura fixa
+        Load += (_, _) => _updateBtn.MinimumSize = new Size(_updateBtn.Width, 0);
         top.Controls.Add(_filter);
         top.Controls.Add(refresh);
-        top.Controls.Add(theme);
         root.Controls.Add(top);
 
         // lista de janelas
@@ -150,29 +144,23 @@ public class MainForm : Form
         // teclas automáticas
         _engine = new AutoEngine(_cfg, () => FindWindows().Select(w => new AutoEngine.Target(w.Hwnd, w.Title)).ToList());
         Control auto = Theme.IsMedivia
-            ? new GamePanel("Teclas automáticas") { Dock = DockStyle.Fill }
-            : new GroupBox { Text = "Teclas automáticas", Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6) };
-        var autoTable = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
+            ? new GamePanel("Auto cast") { Dock = DockStyle.Fill }
+            : new GroupBox { Text = "Auto cast", Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6) };
+        // 2 colunas: personagens à esquerda e a engrenagem no canto direito, na altura dos nomes
+        var autoTable = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4 };
         autoTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        autoTable.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var rulesBtn = new IconButton(IconButton.Gear) { Anchor = AnchorStyles.Top | AnchorStyles.Right, Margin = new Padding(2, 0, 0, 0) };
+        _iconTips.SetToolTip(rulesBtn, "Configurar o Auto cast (regras e tecla liga/desliga todos)");
+        rulesBtn.Click += (_, _) => EditRules();
         autoTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         autoTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         autoTable.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        autoTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var autoTop = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = Padding.Empty, Dock = DockStyle.Fill };
-        var rulesBtn = new Button { Text = "Configurar", AutoSize = true };
-        rulesBtn.Click += (_, _) => EditRules();
         _pauseHint = new Label { Text = "", AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(6, 8, 3, 3) };
-        var clearLog = new Button { Text = "Limpar log", AutoSize = true, Margin = new Padding(10, 3, 3, 3) };
-        _toggleKeyBtn = new Button { AutoSize = true, Margin = new Padding(10, 3, 3, 3) };
-        _toggleKeyBtn.Click += (_, _) => ChangeToggleKey();
-        UpdateToggleKeyText();
-        autoTop.Controls.Add(rulesBtn);
-        autoTop.Controls.Add(clearLog);
-        autoTop.Controls.Add(_toggleKeyBtn);
-        _updateBtn = new Button { Text = $"Atualizar (v{Updater.Text(Updater.Current)})", AutoSize = true, Margin = new Padding(10, 3, 3, 3) };
-        _updateBtn.Click += async (_, _) => await CheckForUpdate();
-        autoTop.Controls.Add(_updateBtn);
-        // o botão não muda de tamanho com o texto (senão pula para a linha de baixo): textos curtos e largura fixa
-        Load += (_, _) => _updateBtn.MinimumSize = new Size(_updateBtn.Width, 0);
+        var clearLog = new IconButton(IconButton.Trash, 24);
+        _iconTips.SetToolTip(clearLog, "Limpar o log");
         autoTop.Controls.Add(_pauseHint);
         // ligar/desligar a automação em cada personagem
         _charPanel = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 2) };
@@ -183,9 +171,24 @@ public class MainForm : Form
             Font = new Font("Consolas", 9f), SelectionMode = SelectionMode.MultiExtended,
         };
         clearLog.Click += (_, _) => _autoLog.Items.Clear();
-        autoTable.Controls.Add(autoTop, 0, 0);
-        autoTable.Controls.Add(_charPanel, 0, 1);
+        // embaixo do log: Atualizar à esquerda, lixeira à direita
+        var logBar = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+        logBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        logBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        clearLog.Margin = new Padding(2, 3, 0, 0);
+        clearLog.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        _updateBtn.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+        logBar.Controls.Add(_updateBtn, 0, 0);
+        logBar.Controls.Add(clearLog, 1, 0);
+        // personagens (com a janela Health) em cima, engrenagem no canto; embaixo, o aviso da tecla liga/desliga (quando tiver)
+        autoTable.Controls.Add(_charPanel, 0, 0);
+        autoTable.Controls.Add(rulesBtn, 1, 0);
+        autoTable.Controls.Add(autoTop, 0, 1);
         autoTable.Controls.Add(_autoLog, 0, 2);
+        autoTable.Controls.Add(logBar, 0, 3);
+        autoTable.SetColumnSpan(autoTop, 2);
+        autoTable.SetColumnSpan(_autoLog, 2);
+        autoTable.SetColumnSpan(logBar, 2);
         (auto is GamePanel autoPanel ? autoPanel.Body : auto).Controls.Add(autoTable);
         root.Controls.Add(auto);
         AddLog($"Automação desligada. Configure as teclas e marque o personagem que deve rodar (ou aperte {ToggleKeyName} para todos).");
@@ -217,6 +220,8 @@ public class MainForm : Form
         Shown += (_, _) => BeginInvoke(() => Changelog.ShowIfUpdated(this, _cfg));
         Theme.StyleForm(this);
     }
+
+    readonly ToolTip _iconTips = new() { AutoPopDelay = 15000 };
 
     /// <summary>No tema Medivia, põe o controle dentro de um painel com barra de título (como as janelinhas do jogo).</summary>
     static Control Section(string title, Control content) =>
@@ -774,20 +779,6 @@ public class MainForm : Form
         _autoLog.EndUpdate();
     }
 
-    // ---------------------------------------------------------------- tema
-    /// <summary>Troca o tema. O WinForms só aplica o tema ao iniciar, então o programa reinicia.</summary>
-    void ChangeTheme(ThemeKind kind)
-    {
-        if (kind == Theme.Kind) return;
-        var msg = $"Trocar para o tema {Theme.Label(kind)}?" +
-                  "\n\nO programa vai reiniciar para trocar o tema (as janelas reabrem sozinhas" +
-                  (_engine.Running ? "; a automação volta DESLIGADA em todos" : "") + ").";
-        if (MessageBox.Show(this, msg, Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
-        _cfg.ThemeKind = kind;
-        _cfg.Save();
-        Application.Restart();
-    }
-
     // ---------------------------------------------------------------- teclas automáticas
     void EditRules()
     {
@@ -795,7 +786,8 @@ public class MainForm : Form
         bool wasRunning = _engine.Running, saved;
         _editingRules = true;
         _engine.SetRunning(false); // nada dispara enquanto as regras são editadas
-        using (var f = new RulesForm(_cfg.Rules, _cfg.Regions, () => FindWindows().Select(w => new AutoEngine.Target(w.Hwnd, w.Title)).ToList()))
+        using (var f = new RulesForm(_cfg.Rules, _cfg.Regions, () => FindWindows().Select(w => new AutoEngine.Target(w.Hwnd, w.Title)).ToList(),
+                   () => ToggleKeyText, ChangeToggleKey))
         {
             saved = f.ShowDialog(this) == DialogResult.OK;
             if (saved)
@@ -815,7 +807,7 @@ public class MainForm : Form
     Keys ToggleKey => Hotkey.Parse(_cfg.ToggleAllHotkey);
     string ToggleKeyName => Hotkey.Format(ToggleKey);
 
-    void UpdateToggleKeyText() => _toggleKeyBtn.Text = $"⌨ {ToggleKeyName} liga/desliga todos";
+    string ToggleKeyText => $"⌨ {ToggleKeyName} liga/desliga todos";
 
     protected override void OnHandleCreated(EventArgs e)
     {
@@ -829,18 +821,19 @@ public class MainForm : Form
         var k = ToggleKey;
         _hotkeyOk = Native.RegisterHotKey(Handle, HotkeyId, Hotkey.Modifiers(k), Hotkey.VirtualKey(k));
         _pauseHint.Text = _hotkeyOk ? "" : $"tecla {ToggleKeyName} indisponível: outro programa já usa";
+        _pauseHint.Visible = !_hotkeyOk; // sem aviso, a linha some (não deixa espaço vazio acima do log)
         _pauseHint.ForeColor = _hotkeyOk ? Theme.Muted : Theme.Bad;
         return _hotkeyOk;
     }
 
     /// <summary>Abre a janelinha para escolher outra tecla; se a nova não puder ser registrada, volta para a anterior.</summary>
-    void ChangeToggleKey()
+    void ChangeToggleKey(IWin32Window owner)
     {
         var old = _cfg.ToggleAllHotkey;
         // solta o atalho enquanto escolhe, senão apertar a tecla atual dispararia o liga/desliga
         if (_hotkeyOk) { Native.UnregisterHotKey(Handle, HotkeyId); _hotkeyOk = false; }
         using var f = new HotkeyPickerForm(ToggleKey);
-        if (f.ShowDialog(this) != DialogResult.OK || Hotkey.Format(f.Result) == Hotkey.Format(Hotkey.Parse(old)))
+        if (f.ShowDialog(owner) != DialogResult.OK || Hotkey.Format(f.Result) == Hotkey.Format(Hotkey.Parse(old)))
         {
             RegisterToggleKey();
             return;
@@ -856,10 +849,9 @@ public class MainForm : Form
             var tried = _cfg.ToggleAllHotkey;
             _cfg.ToggleAllHotkey = old;
             RegisterToggleKey();
-            MessageBox.Show(this, $"Não deu para usar {tried}: outro programa (ou o Windows) já usa essa tecla.\n\nContinua {ToggleKeyName}.",
+            MessageBox.Show(owner, $"Não deu para usar {tried}: outro programa (ou o Windows) já usa essa tecla.\n\nContinua {ToggleKeyName}.",
                 Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
-        UpdateToggleKeyText();
     }
 
     protected override void WndProc(ref Message m)
@@ -888,6 +880,9 @@ public class MainForm : Form
             _charPanel.Controls.Add(new Label { Text = "Nenhum personagem aberto.", AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(3, 4, 3, 3) });
         foreach (var title in titles)
         {
+            // nome do char e, embaixo, a janela Health dele ao vivo
+            var hwnd = found.First(w => w.Title == title).Hwnd;
+            var box = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = new Padding(0, 0, 8, 0) };
             var chk = new GradientCheckBox { Text = AutoEngine.ShortTitle(title), Tag = title, AutoSize = true, Checked = _activeChars.Contains(title), Margin = new Padding(3, 3, 14, 3) };
             StyleCharToggle(chk);
             chk.CheckedChanged += (_, _) =>
@@ -897,12 +892,18 @@ public class MainForm : Form
                 AddLog($"{chk.Text}: automação {(chk.Checked ? "LIGADA" : "desligada")}");
                 ApplyActiveChars();
             };
-            _charPanel.Controls.Add(chk);
+            box.Controls.Add(chk);
+            box.Controls.Add(new HealthView(hwnd));
+            _charPanel.Controls.Add(box);
         }
         _charPanel.ResumeLayout();
         ApplyActiveChars();
     }
     bool _suppressChar, _editingRules;
+
+    /// <summary>As caixinhas dos personagens (cada uma fica junto com a janela Health do char).</summary>
+    IEnumerable<CheckBox> CharChecks() =>
+        _charPanel.Controls.Cast<Control>().SelectMany(c => c.Controls.OfType<CheckBox>());
 
     void StyleCharToggle(CheckBox chk)
     {
@@ -916,7 +917,7 @@ public class MainForm : Form
         _engine.ActiveTitles = _activeChars;
         _engine.SetRunning(_activeChars.Count > 0 && !_editingRules); // editando regras: nada dispara
         _suppressChar = true;
-        foreach (var chk in _charPanel.Controls.OfType<CheckBox>())
+        foreach (var chk in CharChecks())
         {
             chk.Checked = _activeChars.Contains((string)chk.Tag!);
             StyleCharToggle(chk);
@@ -927,7 +928,7 @@ public class MainForm : Form
     /// <summary>Tecla liga/desliga todos (padrão Pause): com algum ligado, desliga todos (e lembra quais); com nenhum, religa os lembrados (ou todos).</summary>
     void TogglePauseAll()
     {
-        var titles = _charPanel.Controls.OfType<CheckBox>().Select(c => (string)c.Tag!).ToList();
+        var titles = CharChecks().Select(c => (string)c.Tag!).ToList();
         if (_activeChars.Count > 0)
         {
             _lastActive = new HashSet<string>(_activeChars);

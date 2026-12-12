@@ -73,7 +73,8 @@ internal class LogBox : ListBox
         if (e.Index < 0 || e.Index >= Items.Count || e.Bounds.Width <= 0 || e.Bounds.Height <= 0) { Theme.DrawItemBack(e, this); return; }
         // desenha a linha numa imagem do tamanho dela e copia de uma vez (a linha animada não pisca).
         // Coordenadas locais (0,0): o TextRenderer ignora deslocamentos do Graphics.
-        using var bmp = new Bitmap(e.Bounds.Width, e.Bounds.Height);
+        // Imagem sem transparência: com transparência o Windows desliga a suavização do texto (ClearType) e as letras serrilham.
+        using var bmp = new Bitmap(e.Bounds.Width, e.Bounds.Height, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
         using (var g = Graphics.FromImage(bmp))
             DrawLine(new DrawItemEventArgs(g, e.Font, new Rectangle(Point.Empty, e.Bounds.Size), e.Index, e.State, e.ForeColor, e.BackColor));
         e.Graphics.DrawImageUnscaled(bmp, e.Bounds.Location);

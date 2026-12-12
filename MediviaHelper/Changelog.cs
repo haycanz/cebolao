@@ -11,6 +11,17 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 7, 4), new Item[]
+        {
+            new("Auto cast", "novo nome do painel \"Teclas automáticas\"."),
+            new("Ícones", "engrenagem para configurar, setinha ao lado do \"Título do jogo contém\" para procurar os personagens de novo e lixeira (embaixo do log) para limpar o log. Pare o mouse em cima para ver o que cada um faz."),
+            new("Engrenagem", "fica no canto direito do Auto cast, na altura dos nomes dos personagens."),
+            new("Botão Atualizar", "fica embaixo do log, à esquerda."),
+            new("Log", "letras mais suaves."),
+            new("Tecla liga/desliga todos", "o botão para trocar a tecla agora fica dentro da janela da engrenagem."),
+            new("Tema", "saiu o botão de escolher o tema."),
+            new("Vida, mana e capacity", "aparecem ao vivo embaixo do nome de cada personagem no Auto cast (tirados da janela Health do jogo). Se não aparecerem, abra a janela Health no jogo."),
+        }),
         new(new Version(1, 7, 3), new Item[]
         {
             new("Fazer food", "o \"Agora\" não repete mais a explicação, só mostra a situação da food na área."),
