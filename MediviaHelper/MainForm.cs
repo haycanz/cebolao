@@ -20,7 +20,6 @@ public class MainForm : Form
     bool _aligning;
     int _blinkTick;
 
-    readonly TextBox _filter;
     readonly ListView _windows;
     readonly CheckBox _chkAlert, _chkLogout;
     readonly Label _status;
@@ -51,31 +50,19 @@ public class MainForm : Form
         ClientSize = new Size(600, 700);
         MinimumSize = new Size(460, 600);
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), ColumnCount = 1, RowCount = 5 };
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), ColumnCount = 1, RowCount = 4 };
         // coluna com a largura da janela (sem isso ela cresce até caber a linha mais larga e passa da borda)
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // filtro + botões
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // personagens (altura conforme a quantidade)
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // opções
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));   // teclas automáticas + log (fica com o resto)
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // status
 
-        // filtro
-        var top = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true }; // quebra se faltar espaço
-        top.Controls.Add(new Label { Text = "Título do jogo contém:", AutoSize = true, Margin = new Padding(0, 7, 4, 0) });
-        _filter = new TextBox { Text = _cfg.WindowFilter, Width = 140 };
-        _filter.TextChanged += (_, _) => { _cfg.WindowFilter = _filter.Text; };
-        var refresh = new IconButton(IconButton.Refresh) { Margin = new Padding(4, 1, 2, 1) };
-        _iconTips.SetToolTip(refresh, "Procurar os personagens de novo");
-        refresh.Click += (_, _) => RefreshWindows();
         // atualizar o programa (versão nova no GitHub): fica embaixo do log, à esquerda
         _updateBtn = new Button { Text = $"Atualizar (v{Updater.Text(Updater.Current)})", AutoSize = true, Margin = new Padding(0, 3, 3, 0) };
         _updateBtn.Click += async (_, _) => await CheckForUpdate();
         // o botão não muda de tamanho com o texto (senão pula para a linha de baixo): textos curtos e largura fixa
         Load += (_, _) => _updateBtn.MinimumSize = new Size(_updateBtn.Width, 0);
-        top.Controls.Add(_filter);
-        top.Controls.Add(refresh);
-        root.Controls.Add(top);
 
         // lista de janelas
         _windows = new ListView
@@ -252,7 +239,6 @@ public class MainForm : Form
     List<WinInfo> FindWindows()
     {
         var result = new List<WinInfo>();
-        string filter = _cfg.WindowFilter.Trim();
         int myPid = Environment.ProcessId;
         Native.EnumWindows((h, _) =>
         {
@@ -264,10 +250,9 @@ public class MainForm : Form
             string title = Native.GetTitle(h);
             if (string.IsNullOrWhiteSpace(title)) return true;
             if (!IsGameWindow(h)) return true; // vídeo, navegador, pasta... com "medivia" no título
-            // trava: só janelas com "Medivia" no título, mesmo com o filtro vazio (o CS2 também é SDL_app)
+            // trava: só janelas com "Medivia" no título (o CS2 também é SDL_app)
             if (!title.Contains("Medivia", StringComparison.OrdinalIgnoreCase)) return true;
-            if (filter.Length == 0 || title.Contains(filter, StringComparison.OrdinalIgnoreCase))
-                result.Add(new WinInfo(h, title));
+            result.Add(new WinInfo(h, title));
             return true;
         }, IntPtr.Zero);
         return result.OrderBy(w => w.Title).ToList();

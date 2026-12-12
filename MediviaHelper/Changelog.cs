@@ -11,6 +11,11 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 7, 5), new Item[]
+        {
+            new("Stack food", "se a janela \"Move Stackable Item\" ficar esquecida aberta (por exemplo, quando comer e juntar os montinhos acontecem juntos), o programa aperta Enter sozinho. Enquanto ela está aberta, não manda mais nada para o personagem."),
+            new("Tela principal", "saíram o \"Título do jogo contém\", o campo de digitar e o botão de procurar os personagens: a lista já se atualiza sozinha com todas as janelas do Medivia."),
+        }),
         new(new Version(1, 7, 4), new Item[]
         {
             new("Auto cast", "novo nome do painel \"Teclas automáticas\"."),

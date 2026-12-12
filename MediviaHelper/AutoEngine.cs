@@ -37,6 +37,9 @@ public sealed class AutoEngine : IDisposable
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _bigStack = new();
     // empilhar food: desligado porque arrastou e não juntou (regra, janela)
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _stackOff = new();
+    // janela "Move Stackable Item" esquecida aberta: desde quando está na tela, e quando olhar de novo (por janela)
+    readonly Dictionary<IntPtr, long> _dialogSince = new(), _dialogCheckAt = new();
+    const int DialogCheckMs = 1000, DialogStuckMs = 1500;
 
     /// <summary>Mensagem curta do que aconteceu (tecla enviada, janela minimizada...).</summary>
     public event Action<string>? Log;
@@ -102,6 +105,8 @@ public sealed class AutoEngine : IDisposable
         _charging.Clear();
         _bigStack.Clear();
         _stackOff.Clear();
+        _dialogSince.Clear();
+        _dialogCheckAt.Clear();
         _runToken = ct;
         _refreshTargets = true;
         while (!ct.IsCancellationRequested)
@@ -146,6 +151,8 @@ public sealed class AutoEngine : IDisposable
             if (_busy.TryGetValue(t.Hwnd, out var running) && !running.IsCompleted) continue; // ainda repetindo
             var mine = rules.Where(r => r.WindowTitle.Length == 0 || r.WindowTitle == t.Title).ToList();
             if (mine.Count == 0) continue;
+            // com comida/fazer food: a janela de quantidade não pode ficar esquecida aberta (nada mais vai enquanto ela estiver lá)
+            if (mine.Any(r => r.Kind is RuleKind.Food or RuleKind.MakeFood) && StuckMoveDialog(t, now)) continue;
 
             // só tira print se alguma regra de cor está pronta para disparar
             bool needShot = mine.Any(r => (r.Kind == RuleKind.Food || (!r.IsSpell && (r.Trigger != TriggerKind.Always || r.HasBlockImage || r.HasRequire))) && Ready(r, t, now));
@@ -429,6 +436,27 @@ public sealed class AutoEngine : IDisposable
             return true; // um por vez; o resto fica para a próxima
         }
         return false;
+    }
+
+    /// <summary>
+    /// Vigia da janela "Move Stackable Item": se um clique direito chegou junto com o arrastar, ela pode ficar aberta
+    /// esperando o Enter. A cada segundo olha se ela está na tela; se continuar lá por mais de 1,5 s, aperta Enter.
+    /// Devolve true enquanto ela estiver aberta (aí nada mais é enviado para esta janela, para não piorar).
+    /// </summary>
+    bool StuckMoveDialog(Target t, long now)
+    {
+        if (now < _dialogCheckAt.GetValueOrDefault(t.Hwnd)) return _dialogSince.ContainsKey(t.Hwnd);
+        _dialogCheckAt[t.Hwnd] = now + DialogCheckMs;
+        if (ImageFinder.Load(MoveDialogPath) is not { } f) return false;
+        using var shot = Native.CaptureClient(t.Hwnd);
+        if (shot == null || f.Find(shot) == null) { _dialogSince.Remove(t.Hwnd); return false; }
+        if (!_dialogSince.TryGetValue(t.Hwnd, out long since)) { _dialogSince[t.Hwnd] = now; return true; }
+        if (now - since < DialogStuckMs) return true;
+        PressKey(t.Hwnd, Keys.Return);
+        _dialogSince.Remove(t.Hwnd);
+        _dialogCheckAt[t.Hwnd] = now + 500; // confere logo se fechou
+        Post($"{ShortTitle(t.Title)}  a janela \"Move Stackable Item\" ficou aberta: apertou Enter");
+        return true;
     }
 
     /// <summary>Espera a janela "Move Stackable Item" aparecer (tira foto algumas vezes). True se viu.</summary>
