@@ -33,8 +33,6 @@ public sealed class AutoEngine : IDisposable
     readonly HashSet<(string RuleId, IntPtr Hwnd)> _noFoodWarned = new();
     // runas: personagem sem mana, esperando a mana encher (regra, janela)
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _charging = new();
-    // fazer food: parado por capacity baixa (regra, janela)
-    readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _lowCap = new();
     // fazer food: parado porque um montinho passou de 10 (regra, janela)
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _bigStack = new();
     // empilhar food: desligado porque arrastou e não juntou (regra, janela)
@@ -102,7 +100,6 @@ public sealed class AutoEngine : IDisposable
         _busy.Clear();
         _noFoodWarned.Clear();
         _charging.Clear();
-        _lowCap.Clear();
         _bigStack.Clear();
         _stackOff.Clear();
         _runToken = ct;
@@ -316,7 +313,7 @@ public sealed class AutoEngine : IDisposable
     }
 
     /// <summary>
-    /// Fazer food: lê a capacity na janela "Health"; abaixo do mínimo, não aperta e espera a capacity subir.
+    /// Fazer food: aperta a hotkey de tempo em tempo (para se tiver food com mais de 10 na área).
     /// </summary>
     void StartMakeFoodStep(KeyRule r, Target t, long now)
     {
@@ -330,7 +327,7 @@ public sealed class AutoEngine : IDisposable
             {
                 using var shot = Native.CaptureClient(t.Hwnd);
                 if (shot == null) { _next[key] = Now() + 3000; return; } // minimizada: não dá para ler
-                // food repetida na área (ex.: feita antes, ou com a capacity baixa): junta antes de tudo
+                // food repetida na área (ex.: feita antes): junta antes de tudo
                 if (r.CanStackFood && TryStackFood(r, t, shot, name))
                 {
                     _next[key] = Now() + _rng.Next(1000, 1601);
@@ -355,37 +352,17 @@ public sealed class AutoEngine : IDisposable
                         Post($"{name}  [{r.Name}]  food com menos de 10 na área: voltando a fazer food");
                     }
                 }
-                var cap = await ManaReader.ReadCapacityAsync(shot);
-                if (cap == null)
-                {
-                    _next[key] = Now() + 5000;
-                    PostOnce($"{name}  [{r.Name}]  NÃO fez food: não consegui ler a capacity. A janela \"Health\" precisa estar aberta no jogo.");
-                    return;
-                }
-                if (cap < r.MakeFoodMinCap)
-                {
-                    if (!_lowCap.GetValueOrDefault(key))
-                        Post($"{name}  [{r.Name}]  capacity {cap} abaixo de {r.MakeFoodMinCap}: parou de fazer food");
-                    _lowCap[key] = true;
-                    _next[key] = Now() + 3000;
-                    return;
-                }
-                if (_lowCap.GetValueOrDefault(key))
-                {
-                    _lowCap[key] = false;
-                    Post($"{name}  [{r.Name}]  capacity {cap}: voltando a fazer food");
-                }
                 if (_runToken.IsCancellationRequested) return;
                 await PressAsync(t.Hwnd, r.Key);
                 int delay = RandomDelay(r);
                 _next[key] = Now() + delay;
-                Post($"{HotkeyWriter.Label(r.Key)} (fazer food, capacity {cap}) → {name}  [{r.Name}]  próx. em {KeyRule.Sec(delay)} s");
+                Post($"{HotkeyWriter.Label(r.Key)} (fazer food) → {name}  [{r.Name}]  próx. em {KeyRule.Sec(delay)} s");
                 if (r.CanStackFood) await StackFoodAsync(r, t, name);
             }
             catch (Exception ex)
             {
                 _next[key] = Now() + 5000;
-                PostOnce($"[{r.Name}] erro ao ler a capacity: {ex.Message}");
+                PostOnce($"[{r.Name}] erro ao fazer food: {ex.Message}");
             }
         });
     }

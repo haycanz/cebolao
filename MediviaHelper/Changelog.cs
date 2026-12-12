@@ -11,6 +11,11 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 7, 3), new Item[]
+        {
+            new("Fazer food", "o \"Agora\" não repete mais a explicação, só mostra a situação da food na área."),
+            new("Fazer food", "não lê mais a capacity (e não precisa mais da janela \"Health\" aberta): quem segura é a trava de parar com mais de 10 food na área."),
+        }),
         new(new Version(1, 7, 2), new Item[]
         {
             new("Stack food", "agora reconhece a mesma comida em quantidades diferentes (ex.: 1 meat e o montinho de 10) e junta também quando não está fazendo food, como com a capacity baixa."),

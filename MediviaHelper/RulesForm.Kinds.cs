@@ -9,10 +9,8 @@ public partial class RulesForm
     Panel _timedPanel = null!, _pixelPanel = null!, _runePanel = null!, _ammoPanel = null!, _foodPanel = null!, _makeFoodPanel = null!;
     // fazer food
     ComboBox _mfKey = null!;
-    NumericUpDown _mfMin = null!, _mfMax = null!, _mfCap = null!;
+    NumericUpDown _mfMin = null!, _mfMax = null!;
     CheckBox _mfStack = null!;
-    string _capLive = "";
-    bool _capBusy;
     /// <summary>Mensagem do último teste / conferência (mostrada junto com o "Agora").</summary>
     string _note = "";
 
@@ -144,10 +142,6 @@ public partial class RulesForm
         b.Row("Hotkey de fazer food:", _mfKey);
         b.Row("Apertar a cada:", Range(out _mfMin, out _mfMax, 0.5m, 3600, 1, 1, "segundos",
             (r, lo, hi) => { r.MinDelayMs = ToMs(lo); r.MaxDelayMs = ToMs(hi); }));
-        _mfCap = new NumericUpDown { Width = 75, Minimum = 0, Maximum = 100000 };
-        _mfCap.ValueChanged += (_, _) => { Edit(r => r.MakeFoodMinCap = (int)_mfCap.Value); if (!_suppress) UpdateLive(); };
-        b.Row("Parar se capacity <", _mfCap);
-        b.Text("Ele lê a capacity na janela \"Health\" do jogo. Abaixo desse valor, para de apertar até a capacity subir de novo.");
         b.Text("A hotkey precisa ter o texto da magia de food no jogo (Ctrl+K), com \"Send automatically\" marcado.");
 
         b.Section("Parar se tiver food demais (opcional):");
@@ -354,7 +348,6 @@ public partial class RulesForm
                 case RuleKind.MakeFood:
                     _mfKey.SelectedIndex = Array.FindIndex(HotkeyWriter.KeyChoices, k => k.Equals(r.Key, StringComparison.OrdinalIgnoreCase));
                     SetRange(_mfMin, _mfMax, r.MinDelayMs / 1000m, r.MaxDelayMs / 1000m);
-                    _mfCap.Value = Math.Clamp(r.MakeFoodMinCap, 0, 100000);
                     _mfStack.Checked = r.StackFood;
                     UseFoodControls(_makeFoodCtl);
                     FillFood(r);
@@ -664,28 +657,6 @@ public partial class RulesForm
         UpdateLive();
     }
 
-    /// <summary>Lê a capacity do personagem em segundo plano e guarda o texto para o "Agora".</summary>
-    async void RefreshCapLive(KeyRule r)
-    {
-        if (_capBusy) return;
-        var t = TargetFor(r);
-        var shot = t == null ? null : Native.CaptureClient(t.Hwnd);
-        if (shot == null) { _capLive = t == null ? "Janela do jogo não encontrada." : $"[{ShortTitle(t.Title)}] janela minimizada: não dá para ler a capacity."; return; }
-        _capBusy = true;
-        try
-        {
-            using (shot)
-            {
-                var cap = await ManaReader.ReadCapacityAsync(shot);
-                _capLive = cap == null
-                    ? $"[{ShortTitle(t!.Title)}] não consegui ler a capacity: deixe a janela \"Health\" aberta no jogo."
-                    : $"[{ShortTitle(t!.Title)}] capacity {cap}" + (cap >= r.MakeFoodMinCap ? " → faria food" : $" → abaixo de {r.MakeFoodMinCap}: não faz food");
-            }
-        }
-        catch (Exception ex) { _capLive = "Erro ao ler a capacity: " + ex.Message; }
-        finally { _capBusy = false; }
-    }
-
     /// <summary>Lê a mana do personagem em segundo plano e guarda o texto para o "Agora".</summary>
     async void RefreshManaLive(KeyRule r)
     {
@@ -738,8 +709,7 @@ public partial class RulesForm
         switch (r.Kind)
         {
             case RuleKind.MakeFood:
-                RefreshCapLive(r);
-                _live.Text = $"Aperta a hotkey {HotkeyWriter.Label(r.Key)} (fazer food) a cada {KeyRule.Sec(r.MinDelayMs)} a {KeyRule.Sec(r.MaxDelayMs)} s, se a capacity for {r.MakeFoodMinCap} ou mais.\n{_capLive}\n{StackLive(r)}{note}";
+                _live.Text = $"{StackLive(r)}{note}".Trim('\n');
                 break;
             case RuleKind.Timed:
                 _live.Text = $"Aperta {r.Key} a cada {KeyRule.Sec(r.MinDelayMs)} a {KeyRule.Sec(r.MaxDelayMs)} s (depois de Salvar, com a automação Ligada).{note}";
