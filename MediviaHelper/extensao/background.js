@@ -15,7 +15,11 @@ const NOT_CHANNEL = new Set(["directory", "videos", "settings", "drops", "invent
 let running = false, runningSince = 0, soon = null, closedByUser = false;
 
 chrome.runtime.onInstalled.addListener(start);
-chrome.runtime.onStartup.addListener(start);
+// o Chrome reabriu: os números das abas mudam, então a aba guardada não é mais a nossa (podia ser uma aba sua)
+chrome.runtime.onStartup.addListener(async () => {
+  await chrome.storage.local.remove(["tabId", "watchTab", "lastLogin", "strikes"]);
+  start();
+});
 chrome.alarms.onAlarm.addListener(a => { if (a.name === "check") check(); });
 // fechou a aba da live (ou a janelinha dela): não espera o minuto, confere em seguida
 chrome.tabs.onRemoved.addListener(async tabId => {
@@ -150,7 +154,14 @@ async function closeOwnTab(tab, msg) {
 async function ownTab() {
   const { tabId } = await chrome.storage.local.get("tabId");
   if (!tabId) return null;
-  try { return await chrome.tabs.get(tabId); } catch { return null; }
+  try {
+    const t = await chrome.tabs.get(tabId);
+    // só é nossa se for da Twitch e estiver sozinha na janelinha (depois de reabrir o Chrome o número pode ser de uma aba sua)
+    const alone = (await chrome.tabs.query({ windowId: t.windowId })).length === 1;
+    if (/(^|\.)twitch\.tv\//.test(new URL(t.url || t.pendingUrl || "about:blank").hostname + "/") && alone) return t;
+  } catch { }
+  await chrome.storage.local.remove("tabId");
+  return null;
 }
 
 /** Leva a aba da extensão para o endereço; sem aba, cria uma janelinha separada sem foco (não atrapalha o que está aberto). */
@@ -210,7 +221,7 @@ async function openLive() {
   recent[login] = now;
   await chrome.storage.local.set({ recent, lastLogin: login });
 
-  const tab = await goTo(`https://www.twitch.tv/${login}`);
+  const tab = await goTo(`https://www.twitch.tv/${login}?cebolao`); // ?cebolao: leve.js deixa essa aba em 160p e sem chat
   tell(`abri a live de ${login} (Medivia Online) numa janelinha do Chrome`);
   await startAndHide(tab);
 }

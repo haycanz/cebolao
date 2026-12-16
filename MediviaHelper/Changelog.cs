@@ -11,6 +11,11 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 8, 2), new Item[]
+        {
+            new("Twitch Drops mais leve", "a live que a extensão abre agora fica em 160p e sem o chat, que eram o que deixava o Chrome travando. O drop conta igual em qualquer qualidade. As lives que você mesmo abre continuam na qualidade de sempre."),
+            new("Twitch Drops depois de reabrir o Chrome", "a extensão não confunde mais uma aba sua com a dela quando o Chrome é fechado e aberto de novo."),
+        }),
         new(new Version(1, 8, 1), new Item[]
         {
             new("Twitch Drops", "quando você fecha a aba (ou a janelinha) da live, a extensão percebe na hora e abre outra em poucos segundos, em vez de esperar até 1 minuto. Ela abre minimizada, então olhe o log do Cebolão: aparece \"a aba da live foi fechada, abrindo outra\" e o nome do canal."),

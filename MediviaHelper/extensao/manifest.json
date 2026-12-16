@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Cebolão Twitch Drops",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Mantém uma live de Medivia Online aberta numa aba do Chrome (em segundo plano) enquanto a caixinha \"Twitch Drops\" do Cebolão estiver marcada.",
   "icons": { "128": "icon128.png" },
   "action": { "default_title": "Cebolão Twitch Drops", "default_icon": { "128": "icon128.png" } },
   "background": { "service_worker": "background.js" },
+  "content_scripts": [{ "matches": ["https://www.twitch.tv/*"], "js": ["leve.js"], "run_at": "document_start" }],
   "permissions": ["tabs", "alarms", "scripting", "storage"],
   "host_permissions": [
     "http://127.0.0.1/*",
