@@ -1,6 +1,6 @@
 // Cebolão Twitch Drops: deixa leve só a live que a extensão abriu (endereço com ?cebolao), para o Chrome não travar.
 // - menor qualidade que a live tiver (160p quando existe): o drop conta igual em qualquer qualidade;
-// - chat escondido: é a parte que mais pesa na página da Twitch.
+// O chat fica na tela: com ele escondido/minimizado a Twitch não contava a view.
 // Roda no "mundo" da página (world MAIN) para conseguir mexer no player da Twitch direto.
 // As suas lives (abas sem ?cebolao) não são tocadas: a qualidade que você usa volta logo depois que o player carrega.
 (() => {
@@ -30,19 +30,7 @@
     setTimeout(() => { giveBack(); setInterval(giveBack, 3000); }, 15000);
     addEventListener("pagehide", giveBack);
 
-    // 2) chat escondido (o estilo é posto de novo se a página o tirar; no comecinho ela ainda nem tem onde pôr)
-    const css = document.createElement("style");
-    css.textContent = `
-      .channel-root__right-column, .right-column, .chat-shell, .stream-chat,
-      [data-a-target="right-column-chat-bar"], [data-test-selector="chat-scrollable-area__message-container"] { display: none !important; }`;
-    const hideChat = () => {
-      const where = document.head || document.documentElement;
-      if (where && !css.isConnected) where.appendChild(css);
-    };
-    hideChat();
-    document.addEventListener("DOMContentLoaded", hideChat);
-
-    // 3) o pedido acima nem sempre vale (a Twitch às vezes volta para "Automático", ou recarrega o player depois de
+    // 2) o pedido acima nem sempre vale (a Twitch às vezes volta para "Automático", ou recarrega o player depois de
     //    um anúncio), então confere o player de tempos em tempos e escolhe a menor qualidade que ele oferece.
     const fiberOf = el => {
       for (const k in el) if (k.startsWith("__reactFiber$") || k.startsWith("__reactInternalInstance$")) return el[k];
@@ -67,7 +55,6 @@
     const dbg = window.__cebolao = { ticks: 0, err: null };
     const fixQuality = () => {
       dbg.ticks++;
-      hideChat();
       try {
         const p = findPlayer();
         if (!p) return;

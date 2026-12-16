@@ -11,6 +11,10 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 8, 4), new Item[]
+        {
+            new("Twitch Drops com o chat na tela", "a live que a extensão abre agora mostra o chat de novo. Com o chat escondido a Twitch não estava contando a sua view. A qualidade continua em 160p."),
+        }),
         new(new Version(1, 8, 3), new Item[]
         {
             new("Twitch Drops em 160p de verdade", "a live que a extensão abre agora fica mesmo na menor qualidade (160p) e sem o chat. Se a Twitch voltar a qualidade sozinha, a extensão baixa de novo em poucos segundos."),

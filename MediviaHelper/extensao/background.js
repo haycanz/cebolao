@@ -221,7 +221,7 @@ async function openLive() {
   recent[login] = now;
   await chrome.storage.local.set({ recent, lastLogin: login });
 
-  const tab = await goTo(`https://www.twitch.tv/${login}?cebolao`); // ?cebolao: leve.js deixa essa aba em 160p e sem chat
+  const tab = await goTo(`https://www.twitch.tv/${login}?cebolao`); // ?cebolao: leve.js deixa essa aba em 160p (o chat fica na tela)
   tell(`abri a live de ${login} (Medivia Online) numa janelinha do Chrome`);
   await startAndHide(tab);
 }
