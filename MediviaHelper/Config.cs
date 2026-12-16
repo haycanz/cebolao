@@ -344,6 +344,10 @@ public class AppConfig
     /// <summary>No 2º aviso de "sem blank rune", manda Ctrl+Q (deslogar) para a janela do personagem.</summary>
     public bool LogoutOnNoRune { get; set; } = true;
     public bool AlignCharacters { get; set; } = true;
+    /// <summary>"Twitch Drops": a extensão do Chrome mantém uma live de Medivia Online aberta.</summary>
+    public bool TwitchDrops { get; set; }
+    /// <summary>A extensão já falou com o Cebolão alguma vez (está instalada): aí dá para abrir o Chrome sozinho.</summary>
+    public bool TwitchExtensionSeen { get; set; }
     /// <summary>Última versão cujas novidades já foram mostradas (ex.: "1.7.0").</summary>
     public string LastSeenVersion { get; set; } = "";
     /// <summary>Não havia config: primeira vez que o programa abre neste computador.</summary>

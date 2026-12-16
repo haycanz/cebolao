@@ -176,6 +176,14 @@ internal static class Native
     public static bool PostKeyDown(IntPtr hWnd, Keys k) => PostMessage(hWnd, WM_KEYDOWN, (IntPtr)(int)k, KeyLParam(k, false));
     public static bool PostKeyUp(IntPtr hWnd, Keys k) => PostMessage(hWnd, WM_KEYUP, (IntPtr)(int)k, KeyLParam(k, true));
 
+    // Para atalhos (Ctrl+K, Ctrl+Q): SendMessage entrega a tecla direto para a janela, sem passar pelo
+    // TranslateMessage do jogo. Com PostMessage o Ctrl não fica "apertado de verdade", então o TranslateMessage
+    // gerava um WM_CHAR 'k' a mais, que o jogo escrevia no campo de texto (ex.: no texto da hotkey do Ctrl+K).
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+    const uint SMTO_ABORTIFHUNG = 0x2;
+    public static bool SendKeyDown(IntPtr hWnd, Keys k) => SendMessageTimeout(hWnd, WM_KEYDOWN, (IntPtr)(int)k, KeyLParam(k, false), SMTO_ABORTIFHUNG, 1000, out _) != IntPtr.Zero;
+    public static bool SendKeyUp(IntPtr hWnd, Keys k) => SendMessageTimeout(hWnd, WM_KEYUP, (IntPtr)(int)k, KeyLParam(k, true), SMTO_ABORTIFHUNG, 1000, out _) != IntPtr.Zero;
+
     const int WM_CHAR = 0x102;
     /// <summary>Digita um caractere num campo de texto do jogo (só o texto, sem apertar a tecla).</summary>
     public static bool PostChar(IntPtr hWnd, char c) => PostMessage(hWnd, WM_CHAR, (IntPtr)c, (IntPtr)1);
@@ -194,6 +202,16 @@ internal static class Native
 
     public static bool PostMouseUp(IntPtr hWnd, bool right, int x, int y) =>
         PostMessage(hWnd, right ? WM_RBUTTONUP : WM_LBUTTONUP, IntPtr.Zero, PointLParam(x, y));
+
+    /// <summary>Gira a rodinha do "mouse" em (x, y) da área cliente: <paramref name="notches"/> negativo = para baixo.</summary>
+    public static void PostMouseWheel(IntPtr hWnd, int x, int y, int notches)
+    {
+        const int WM_MOUSEWHEEL = 0x20A;
+        PostMouseMove(hWnd, x, y, 0);
+        var p = new POINT { X = x, Y = y };
+        ClientToScreen(hWnd, ref p); // a rodinha leva a posição na tela, não na janela
+        PostMessage(hWnd, WM_MOUSEWHEEL, (IntPtr)((notches * 120) << 16), PointLParam(p.X, p.Y));
+    }
 
     /// <summary>
     /// Arrasta com o botão esquerdo de <paramref name="a"/> até <paramref name="b"/> (sem tecla nenhuma).

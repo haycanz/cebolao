@@ -11,6 +11,14 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 8, 0), new Item[]
+        {
+            new("Twitch Drops", "nova caixinha nas Opções: mantém uma live de Medivia Online aberta no Chrome para ganhar os drops. Se nenhuma aba tiver uma live da categoria no ar, abre uma sozinha numa janelinha minimizada do Chrome (sem tirar o foco do jogo), e quando a live sai do ar (ou muda de jogo) fecha essa aba sozinho e abre outra. Se o Chrome estiver fechado, abre ele minimizado."),
+            new("Baixar extensão", "botão ao lado do Twitch Drops: salva a extensão do Chrome que faz isso e mostra como instalar (é só uma vez). Fique logado na sua conta da Twitch no Chrome."),
+            new("Fazer runas e munição", "ao abrir o Ctrl+K para conferir a hotkey, o jogo não recebe mais uma letra \"k\" sobrando. Antes esse \"k\" ia parar no texto da hotkey (ou no chat) e a conferência dava errado."),
+            new("Move Stackable Item", "a janela de quantidade também mudou de visual e não fecha mais com Enter. Agora o programa enxerga a janela nova e clica no OK: ao empilhar food e quando ela fica esquecida aberta na tela por mais de 1,5 segundo."),
+            new("Ctrl+K com o visual novo do jogo", "a janela de hotkeys do Medivia mudou de visual e o programa não achava mais ela (abria o Ctrl+K e ficava parado). Agora acha a janela nova, rola a lista com a rodinha do mouse, acha até hotkey vazia (ex.: \"F7:\" sem nada), confere o texto escrito sem se confundir com o cursor piscando e, se o jogo engolir o que foi digitado, apaga e escreve de novo."),
+        }),
         new(new Version(1, 7, 7), new Item[]
         {
             new("Fazer food", "a trava de parar com mais de 10 food agora enxerga a comida da última coluna da mochila. Antes, um montinho grande ali passava um pouquinho da borda da área marcada, o programa não via e continuava fazendo food."),

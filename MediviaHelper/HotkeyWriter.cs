@@ -8,18 +8,19 @@ namespace MediviaHelper;
 /// </summary>
 internal static class HotkeyWriter
 {
-    /// <summary>Imagem do texto "Edit hotkey text:" da janela do Ctrl+K: serve de referência para achar a janela.</summary>
-    public static string AnchorPath => Path.Combine(AppContext.BaseDirectory, "imagens", "ctrlk edit hotkey text.png");
+    /// <summary>Imagem do texto "Edit hotkey text:" da janela do Ctrl+K (visual novo): serve de referência para achar a janela.
+    /// Nome novo de propósito: a imagem antiga já está na pasta de quem usa e não é sobrescrita.</summary>
+    public static string AnchorPath => Path.Combine(AppContext.BaseDirectory, "imagens", "ctrlk edit hotkey text v2.png");
 
-    // Posições na janela do Ctrl+K, a partir do canto de cima/esquerda do texto "Edit hotkey text:"
-    static readonly Rectangle ListArea = new(0, -306, 328, 264);   // lista das hotkeys
-    static readonly Point UpArrow = new(335, -300), DownArrow = new(335, -48);  // setas da barra de rolagem da lista
+    // Posições na janela do Ctrl+K (visual novo, de bordas verdes), a partir do canto de cima/esquerda
+    // da imagem do texto "Edit hotkey text:". Medidas num print do jogo (cliente 2560x1369).
+    static readonly Rectangle ListArea = new(3, -310, 384, 261);   // lista das hotkeys (sem a barra de rolagem)
     const int RowClickX = 135;                                      // onde clicar numa linha da lista
-    static readonly Rectangle FieldArea = new(0, 18, 340, 22);      // campo "Edit hotkey text"
-    static readonly Point FieldClick = new(300, 29);
-    static readonly Rectangle CheckArea = new(-1, 47, 14, 14);      // caixinha "Send automatically"
-    static readonly Point CheckClick = new(6, 54);
-    static readonly Point OkButton = new(593, 131), CancelButton = new(665, 131);
+    static readonly Rectangle FieldArea = new(2, 21, 396, 26);      // campo "Edit hotkey text"
+    static readonly Point FieldClick = new(300, 34);
+    static readonly Rectangle CheckArea = new(0, 59, 16, 14);       // caixinha "Send automatically"
+    static readonly Point CheckClick = new(8, 66);
+    static readonly Point OkButton = new(611, 143), CancelButton = new(726, 143);
 
     public record Result(bool Ok, bool Changed, string Message);
 
@@ -99,8 +100,80 @@ internal static class HotkeyWriter
 
     static Rectangle At(Point a, Rectangle r) => new(a.X + r.X, a.Y + r.Y, r.Width, r.Height);
 
-    static async Task<string> ReadField(Bitmap shot, Point a) =>
-        string.Join(" ", (await Ocr.ReadAsync(shot, At(a, FieldArea))).Select(l => l.Text));
+    /// <summary>
+    /// Texto do campo "Edit hotkey text". A letra do campo é pequena e cinza e o leitor falha à toa (em 2x não lê
+    /// nada; em 3x às vezes pula a última palavra): lê ampliado 3x e 4x e fica com a leitura mais parecida com
+    /// <paramref name="want"/> (assim uma leitura ruim não faz achar que o texto está errado).
+    /// </summary>
+    static async Task<string> ReadField(Bitmap shot, Point a, string want)
+    {
+        var area = Rectangle.Intersect(At(a, FieldArea), new Rectangle(0, 0, shot.Width, shot.Height));
+        if (area.Width <= 0 || area.Height <= 0) return "";
+        using var field = WithoutCaret(shot, area);
+        string best = "";
+        int bestDist = int.MaxValue;
+        foreach (int scale in new[] { 3, 4 })
+        {
+            var text = string.Join(" ", (await Ocr.ReadAsync(field, new Rectangle(0, 0, field.Width, field.Height), scale: scale)).Select(l => l.Text));
+            int d = Distance(Normalize(text), want);
+            if (d < bestDist) { best = text; bestDist = d; }
+            if (d <= 1) break;
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// Copia o campo sem o cursor de texto. O cursor ("vex|") fica grudado na última palavra e faz o leitor pular
+    /// essa palavra (lia "incuro" em vez de "incuro vex"). Ele é um risco em pé de ~16 px; as letras do campo
+    /// têm no máximo ~13 px (com perninha). Então toda coluna com um risco claro de 15 px ou mais é apagada.
+    /// </summary>
+    static Bitmap WithoutCaret(Bitmap shot, Rectangle area)
+    {
+        var field = shot.Clone(area, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        var paper = Color.FromArgb(18, 18, 18);
+        var erase = new List<int>();
+        for (int x = 0; x < field.Width; x++)
+        {
+            int run = 0, longest = 0;
+            for (int y = 0; y < field.Height; y++)
+            {
+                var p = field.GetPixel(x, y);
+                run = Math.Max(p.R, Math.Max(p.G, p.B)) > 100 ? run + 1 : 0;
+                longest = Math.Max(longest, run);
+            }
+            if (longest >= 15) erase.Add(x);
+        }
+        foreach (int x in erase)
+            for (int dx = -1; dx <= 1; dx++)
+                if (x + dx >= 0 && x + dx < field.Width)
+                    for (int y = 0; y < field.Height; y++) field.SetPixel(x + dx, y, paper);
+        return field;
+    }
+
+    record FieldState(Point A, string Text, bool Checked, bool RowSelected);
+
+    /// <summary>
+    /// Tira print e lê o campo (e a caixinha). O cursor de texto piscando logo depois da última palavra ("vex|")
+    /// faz o leitor pular essa palavra; então, se a leitura não bater com <paramref name="want"/>, espera o cursor
+    /// piscar e lê de novo (até 3 vezes). Null se a janela do Ctrl+K sumiu.
+    /// </summary>
+    static async Task<FieldState?> ReadFieldLive(IntPtr hwnd, string want, int rowY, CancellationToken ct)
+    {
+        FieldState? best = null;
+        int bestDist = int.MaxValue;
+        for (int i = 0; i < 3; i++)
+        {
+            if (i > 0) await Task.Delay(350, ct);
+            using var shot = CaptureShot(hwnd);
+            var a = shot == null ? null : FindDialog(shot);
+            if (a == null) return null;
+            var text = await ReadField(shot!, a.Value, want);
+            int d = Distance(Normalize(text), want);
+            if (d < bestDist) { bestDist = d; best = new(a.Value, text, IsChecked(shot!, a.Value), IsRowSelected(shot!, a.Value, rowY)); }
+            if (d <= 1) break;
+        }
+        return best;
+    }
 
     /// <summary>
     /// Confere se a hotkey <paramref name="key"/> tem o texto <paramref name="words"/> com "Send automatically" marcado;
@@ -151,58 +224,73 @@ internal static class HotkeyWriter
             // 4) seleciona a hotkey e lê o texto dela no campo de edição
             ClickAt(hwnd, a.Value, new Point(RowClickX, rowY - a.Value.Y));
             await Task.Delay(400, ct);
-            using (var shot = CaptureShot(hwnd))
             {
-                a = shot == null ? null : FindDialog(shot);
-                if (a == null) return new(false, false, "a janela do Ctrl+K fechou no meio");
-                var text = await ReadField(shot!, a.Value);
-                bool auto = IsChecked(shot!, a.Value) || text.TrimStart().StartsWith("#s", StringComparison.OrdinalIgnoreCase);
-                if (Same(text, want) && auto)
+                var f = await ReadFieldLive(hwnd, want, rowY, ct);
+                if (f == null) { a = null; return new(false, false, "a janela do Ctrl+K fechou no meio"); }
+                a = f.A;
+                bool auto = f.Checked || f.Text.TrimStart().StartsWith("#s", StringComparison.OrdinalIgnoreCase);
+                if (Same(f.Text, want) && auto)
                 {
                     await Close(hwnd, a.Value, ok: false, ct);
                     return new(true, false, $"hotkey {label} já estava com \"{words}\": não mexeu em nada");
                 }
                 // trava: só apaga o texto se a linha certa ficou selecionada (fundo mais claro)
-                if (!IsRowSelected(shot!, a.Value, rowY))
+                if (!f.RowSelected)
                 {
                     await Close(hwnd, a.Value, ok: false, ct);
                     return new(false, false, $"não consegui selecionar a hotkey {label} na lista. Nada foi mudado");
                 }
             }
 
-            // 5) apaga o texto, escreve as palavras e marca "Send automatically"
-            ClickAt(hwnd, a.Value, FieldClick);
-            await Task.Delay(150, ct);
-            await Tap(hwnd, Keys.End, ct);
-            for (int i = 0; i < 60; i++) await Tap(hwnd, Keys.Back, ct);
-            foreach (char c in words.ToLowerInvariant())
+            // 5) apaga o texto e escreve as palavras. Às vezes o jogo engole o que foi digitado (fica tudo apagado,
+            //    ou falta um pedaço), então confere lendo o campo e, se não bateu, apaga e escreve de novo (até 3 vezes).
+            FieldState? typed = null;
+            for (int attempt = 0; attempt < 3; attempt++)
             {
-                Native.PostChar(hwnd, c);
-                await Task.Delay(Random.Shared.Next(15, 40), ct);
-            }
-            await Task.Delay(350, ct);
-            using (var shot = CaptureShot(hwnd))
-            {
-                a = shot == null ? null : FindDialog(shot);
-                if (a == null) return new(false, false, "a janela do Ctrl+K fechou no meio");
-                if (!IsChecked(shot!, a.Value))
+                ClickAt(hwnd, a.Value, FieldClick);
+                await Task.Delay(150, ct);
+                await Tap(hwnd, Keys.End, ct);
+                for (int i = 0; i < 60; i++) await Tap(hwnd, Keys.Back, ct);
+                await Task.Delay(150, ct);
+                foreach (char c in words.ToLowerInvariant())
                 {
-                    ClickAt(hwnd, a.Value, CheckClick);
-                    await Task.Delay(300, ct);
+                    Native.PostChar(hwnd, c);
+                    await Task.Delay(Random.Shared.Next(15, 40), ct);
                 }
+                await Task.Delay(400, ct);
+                typed = await ReadFieldLive(hwnd, want, rowY, ct);
+                if (typed == null) { a = null; return new(false, false, "a janela do Ctrl+K fechou no meio"); }
+                a = typed.A;
+                // trava: se a linha da hotkey não está mais selecionada, não mexe em mais nada
+                if (!typed.RowSelected)
+                {
+                    await Close(hwnd, a.Value, ok: false, ct);
+                    return new(false, false, $"a hotkey {label} deixou de estar selecionada no meio. Nada foi salvo");
+                }
+                if (Distance(Normalize(typed.Text), want) <= 1) break;
+            }
+            if (typed == null || Distance(Normalize(typed.Text), want) > 1)
+            {
+                await Close(hwnd, a.Value, ok: false, ct);
+                return new(false, false, $"não consegui escrever o texto na hotkey {label} (li \"{typed?.Text}\"). Nada foi salvo");
+            }
+
+            //    marca "Send automatically"
+            if (!typed.Checked)
+            {
+                ClickAt(hwnd, a.Value, CheckClick);
+                await Task.Delay(400, ct);
             }
 
             // 6) confere o que ficou escrito e dá Ok
-            using (var shot = CaptureShot(hwnd))
             {
-                a = shot == null ? null : FindDialog(shot);
-                if (a == null) return new(false, false, "a janela do Ctrl+K fechou no meio");
-                var text = await ReadField(shot!, a.Value);
-                bool check = IsChecked(shot!, a.Value);
-                if (Distance(Normalize(text), want) > 1 || !check)
+                var f = await ReadFieldLive(hwnd, want, rowY, ct);
+                if (f == null) { a = null; return new(false, false, "a janela do Ctrl+K fechou no meio"); }
+                a = f.A;
+                if (Distance(Normalize(f.Text), want) > 1 || !f.Checked)
                 {
                     await Close(hwnd, a.Value, ok: false, ct);
-                    return new(false, false, $"não consegui escrever o texto na hotkey {label} (li \"{text}\"{(check ? "" : ", Send automatically desmarcado")}). Nada foi salvo");
+                    return new(false, false, $"não consegui escrever o texto na hotkey {label} (li \"{f.Text}\"{(f.Checked ? "" : ", Send automatically desmarcado")}). Nada foi salvo");
                 }
                 await Close(hwnd, a.Value, ok: true, ct);
             }
@@ -224,19 +312,51 @@ internal static class HotkeyWriter
         return shot == null ? null : FindDialog(shot);
     }
 
-    /// <summary>A linha da lista em <paramref name="rowY"/> está selecionada? (fundo cinza mais claro: ~81 em vez de ~54)</summary>
+    /// <summary>A linha da lista em <paramref name="rowY"/> está selecionada? (fundo cinza mais claro: ~50 em vez de ~17)</summary>
     static bool IsRowSelected(Bitmap shot, Point a, int rowY)
     {
         int hits = 0, total = 0;
-        for (int x = a.X + ListArea.X + 290; x < a.X + ListArea.X + 322; x += 2)
+        for (int x = a.X + ListArea.X + 300; x < a.X + ListArea.X + 370; x += 2)
         {
             if (x < 0 || x >= shot.Width || rowY < 0 || rowY >= shot.Height) continue;
             var p = shot.GetPixel(x, rowY);
             total++;
             int l = (p.R + p.G + p.B) / 3;
-            if (l >= 68 && l <= 110 && Math.Max(p.R, Math.Max(p.G, p.B)) - Math.Min(p.R, Math.Min(p.G, p.B)) < 20) hits++;
+            if (l >= 35 && l <= 90 && Math.Max(p.R, Math.Max(p.G, p.B)) - Math.Min(p.R, Math.Min(p.G, p.B)) < 20) hits++;
         }
         return total > 0 && hits * 2 >= total;
+    }
+
+    /// <summary>Altura de uma linha da lista do Ctrl+K, em pixels.</summary>
+    const int RowHeight = 22;
+
+    /// <summary>Lugar da hotkey na ordem da lista: números, depois letras, depois F1…F12 (as com Ctrl/Shift/Alt vêm depois e ficam de fora).</summary>
+    static (int Group, int N)? Rank(string label)
+    {
+        if (label.Length == 1 && char.IsDigit(label[0])) return (0, label[0] - '0');
+        if (label.Length == 1 && char.IsLetter(label[0])) return (1, char.ToUpperInvariant(label[0]));
+        if (label.Length > 1 && label[0] == 'F' && int.TryParse(label[1..], out int n)) return (2, n);
+        return null;
+    }
+
+    /// <summary>
+    /// Hotkey vazia ("F7:" em cinza apagado) o leitor de texto não lê. Mas a lista é em ordem: se ele leu F6 e,
+    /// três linhas abaixo, F9, então F7 e F8 existem e estão nas duas linhas do meio. Devolve o Y do meio da linha
+    /// de <paramref name="label"/> se dá para ter certeza assim (mesmo grupo dos dois lados e nenhuma linha sobrando).
+    /// </summary>
+    static int? EmptyRowBetween(List<(string Label, int Y)> rows, string label)
+    {
+        if (Rank(label) is not { } t) return null;
+        var same = rows.Select(r => (Rank: Rank(r.Label), r.Y))
+                       .Where(r => r.Rank is { } k && k.Group == t.Group)
+                       .Select(r => (N: r.Rank!.Value.N, r.Y)).ToList();
+        if (!same.Any(r => r.N < t.N) || !same.Any(r => r.N > t.N)) return null;
+        var before = same.Where(r => r.N < t.N).MaxBy(r => r.N);
+        var after = same.Where(r => r.N > t.N).MinBy(r => r.N);
+        int missing = after.N - before.N - 1;             // hotkeys possíveis entre as duas (ex.: F7 e F8 = 2)
+        int gap = after.Y - before.Y;
+        if (Math.Abs(gap - (missing + 1) * RowHeight) > 6) return null; // sobram ou faltam linhas: não dá para saber
+        return before.Y + (t.N - before.N) * RowHeight;
     }
 
     /// <summary>Procura a linha da hotkey na lista; rola para baixo e depois para cima se não estiver à vista. Devolve o Y do meio da linha e o texto dela.</summary>
@@ -251,12 +371,17 @@ internal static class HotkeyWriter
             var a = shot == null ? null : FindDialog(shot);
             if (a == null) return null;
             var list = At(a.Value, ListArea);
-            var lines = await Ocr.ReadAsync(shot!, list);
+            var lines = await Ocr.ReadAsync(shot!, list, scale: 3); // 3x: em 2x o leitor às vezes pula uma linha inteira
+            var rows = new List<(string Label, int Y)>();
             foreach (var l in lines)
             {
                 int cy = l.Bounds.Y + l.Bounds.Height / 2;
-                if (RowLabel(l.Text) == label && cy > list.Top + 6 && cy < list.Bottom - 6) return (cy, l.Text);
+                var lab = RowLabel(l.Text);
+                if (lab == null) continue;
+                if (lab == label && cy > list.Top + 6 && cy < list.Bottom - 6) return (cy, l.Text);
+                rows.Add((lab, cy));
             }
+            if (EmptyRowBetween(rows, label) is int ey && ey > list.Top + 6 && ey < list.Bottom - 6) return (ey, $"{label}:");
             var sig = string.Join("|", lines.Select(l => l.Text));
             if (sig == prev)
             {
@@ -264,12 +389,14 @@ internal static class HotkeyWriter
                 else return null;       // chegou no começo também: não existe
             }
             prev = sig;
-            for (int i = 0; i < 4; i++)
+            // a lista nova não tem setinhas: rola com a rodinha do mouse em cima dela
+            if (!Native.IsMediviaWindow(hwnd)) return null;
+            for (int i = 0; i < 3; i++)
             {
-                ClickAt(hwnd, a.Value, down ? DownArrow : UpArrow);
+                Native.PostMouseWheel(hwnd, list.X + list.Width / 2, list.Y + list.Height / 2, down ? -1 : 1);
                 await Task.Delay(60, ct);
             }
-            await Task.Delay(200, ct);
+            await Task.Delay(300, ct);
         }
         return null;
     }
@@ -277,8 +404,14 @@ internal static class HotkeyWriter
     static async Task Close(IntPtr hwnd, Point a, bool ok, CancellationToken ct)
     {
         ClickAt(hwnd, a, ok ? OkButton : CancelButton);
+        // às vezes o jogo demora para fechar: espera até 1,5 s antes do Esc (um Esc atrasado fecharia a próxima conferência)
+        for (int i = 0; i < 10; i++)
+        {
+            await Task.Delay(150, ct);
+            if (Capture(hwnd, out _) == null) return;
+        }
+        await Tap(hwnd, Keys.Escape, ct); // não fechou pelo botão: tenta o Esc
         await Task.Delay(400, ct);
-        if (Capture(hwnd, out _) != null) await Tap(hwnd, Keys.Escape, ct); // não fechou pelo botão: tenta o Esc
     }
 
     static async Task Tap(IntPtr hwnd, Keys k, CancellationToken ct)

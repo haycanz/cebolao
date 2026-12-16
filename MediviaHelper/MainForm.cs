@@ -21,7 +21,10 @@ public class MainForm : Form
     int _blinkTick;
 
     readonly ListView _windows;
-    readonly CheckBox _chkAlert, _chkLogout;
+    readonly CheckBox _chkAlert, _chkLogout, _chkDrops;
+    readonly TwitchDrops _drops = new();
+    readonly System.Windows.Forms.Timer _dropsTimer = new() { Interval = 60_000 };
+    bool _dropsWarned;
     readonly Label _status;
     bool _suppressCheck;
 
@@ -122,7 +125,29 @@ public class MainForm : Form
             AddLog($"{name} DESLOGADO com Ctrl+Q ({RuneWatcher.LimitWarnings} avisos de char sem blank rune)", fancy: true);
             await AutoEngine.PressComboAsync(hwnd, Keys.ControlKey, Keys.Q);
         };
-        opts.Controls.AddRange(new Control[] { _chkAlert, _chkLogout });
+        // Twitch Drops: a extensão do Chrome pergunta aqui se está ligado e abre/confere a live sozinha
+        _chkDrops = new CheckBox { Text = "Twitch Drops", AutoSize = true, Checked = _cfg.TwitchDrops, Margin = new Padding(16, 3, 3, 3) };
+        tips.SetToolTip(_chkDrops, "Mantém uma live de Medivia Online aberta no Chrome para ganhar os drops da Twitch:\n" +
+                                   "se nenhuma aba tiver uma live da categoria Medivia Online no ar, abre uma sozinha\n" +
+                                   "(numa janelinha minimizada, sem tirar o foco do jogo).\n" +
+                                   "Precisa da extensão do Cebolão no Chrome: clique em \"Baixar extensão\".");
+        var dropsBtn = new Button { Text = "Baixar extensão", AutoSize = true, Margin = new Padding(3, 0, 3, 0) };
+        tips.SetToolTip(dropsBtn, "Salva a extensão do Chrome do Twitch Drops e mostra como instalar.");
+        dropsBtn.Click += (_, _) => InstallDropsExtension();
+        _drops.Enabled = _cfg.TwitchDrops;
+        _chkDrops.CheckedChanged += (_, _) =>
+        {
+            _cfg.TwitchDrops = _drops.Enabled = _chkDrops.Checked;
+            _cfg.Save();
+            _dropsWarned = false;
+            AddLog(_chkDrops.Checked ? "Twitch Drops LIGADO: a extensão do Chrome confere a live a cada minuto." : "Twitch Drops desligado.");
+            if (_chkDrops.Checked) CheckDrops(justEnabled: true);
+        };
+        _drops.Seen += () => { if (!_cfg.TwitchExtensionSeen) { _cfg.TwitchExtensionSeen = true; _cfg.Save(); } };
+        _drops.Message += m => { if (_cfg.TwitchDrops) AddLog("Twitch Drops: " + m); };
+        _dropsTimer.Tick += (_, _) => CheckDrops(false);
+        _dropsTimer.Start();
+        opts.Controls.AddRange(new Control[] { _chkAlert, _chkLogout, _chkDrops, dropsBtn });
         var optsPanel = Section("Opções", opts);
         root.Controls.Add(optsPanel);
         // painel do tema Medivia: altura = a das opções (a linha da tabela é "AutoSize")
@@ -764,6 +789,59 @@ public class MainForm : Form
         _autoLog.EndUpdate();
     }
 
+    // ---------------------------------------------------------------- Twitch Drops
+    /// <summary>Com o Twitch Drops ligado: abre o Chrome se estiver fechado, ou avisa se a extensão não está respondendo.</summary>
+    void CheckDrops(bool justEnabled)
+    {
+        if (!_cfg.TwitchDrops) return;
+        if (!_drops.Listening)
+        {
+            if (!_dropsWarned) AddLog($"Twitch Drops: não consegui abrir a porta {TwitchDrops.Port} (outro Cebolão aberto?). A extensão não vai conseguir falar com este.");
+            _dropsWarned = true;
+            return;
+        }
+        if (!TwitchDrops.ChromeRunning())
+        {
+            if (_cfg.TwitchExtensionSeen && TwitchDrops.StartChrome())
+                AddLog("Twitch Drops: Chrome fechado, abrindo ele minimizado (a extensão abre a live).");
+            else if (!_dropsWarned)
+            {
+                AddLog("Twitch Drops: abra o Chrome com a extensão do Cebolão instalada (botão \"Baixar extensão\").");
+                _dropsWarned = true;
+            }
+            return;
+        }
+        // Chrome aberto: a extensão pergunta a cada minuto. Sem notícia há 3 minutos = não está instalada/ligada.
+        if (!justEnabled && DateTime.Now - _drops.LastSeen > TimeSpan.FromMinutes(3) && !_dropsWarned)
+        {
+            AddLog("Twitch Drops: a extensão do Chrome não respondeu. Instale pelo botão \"Baixar extensão\" (ou ligue ela em chrome://extensions).");
+            _dropsWarned = true;
+        }
+        else if (DateTime.Now - _drops.LastSeen < TimeSpan.FromMinutes(2)) _dropsWarned = false;
+    }
+
+    void InstallDropsExtension()
+    {
+        string dir;
+        try { dir = TwitchDrops.SaveExtension(); }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Não consegui salvar a extensão.\n\n" + ex.Message, "Twitch Drops", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        try { Clipboard.SetText(dir); } catch { }
+        try { Process.Start("explorer.exe", $"\"{dir}\""); } catch { }
+        var ok = MessageBox.Show(this,
+            $"A extensão foi salva na pasta:\n{dir}\n(o caminho já está copiado, é só colar com Ctrl+V)\n\n" +
+            "Para instalar no Chrome:\n" +
+            "1. Na página de extensões do Chrome (vou abrir ao clicar em OK), ligue o \"Modo do desenvolvedor\" no canto de cima, à direita.\n" +
+            "2. Clique em \"Carregar sem compactação\" e escolha a pasta acima (cole o caminho com Ctrl+V).\n" +
+            "3. Pronto: aparece \"Cebolão Twitch Drops\". Deixe a caixinha \"Twitch Drops\" marcada no Cebolão.\n\n" +
+            "Não apague a pasta depois de instalar (o Chrome usa ela). Esteja logado na sua conta da Twitch no Chrome.",
+            "Twitch Drops: instalar a extensão", MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
+        if (ok == DialogResult.OK) TwitchDrops.OpenExtensionsPage();
+    }
+
     // ---------------------------------------------------------------- teclas automáticas
     void EditRules()
     {
@@ -1036,6 +1114,8 @@ public class MainForm : Form
         _watch.Stop();
         _focusTimer.Stop();
         _rune.Dispose();
+        _dropsTimer.Stop();
+        _drops.Dispose();
         foreach (var a in _alerts.Values.Concat(_runeAlerts.Values)) a.Close();
         CloseAllReplicas();
         _cfg.Save();

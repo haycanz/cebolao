@@ -12,7 +12,7 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <RootNamespace>MediviaHelper</RootNamespace>
     <!-- versão do programa: a mesma da release no GitHub (o botão "Atualizar" compara com ela) -->
-    <Version>1.7.7</Version>
+    <Version>1.8.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,6 +24,8 @@
     <!-- imagens das munições (GIFs animadas) e os ícones da janela "Nova regra" -->
     <EmbeddedResource Include="municoes\*.gif" LogicalName="municoes/%(Filename)%(Extension)" />
     <EmbeddedResource Include="icones\*.*" LogicalName="icones/%(Filename)%(Extension)" />
+    <!-- extensão do Chrome do "Twitch Drops" (o botão "Baixar extensão" copia para Documentos) -->
+    <EmbeddedResource Include="extensao\*.*" LogicalName="extensao/%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

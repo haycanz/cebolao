@@ -374,8 +374,22 @@ public sealed class AutoEngine : IDisposable
         });
     }
 
-    /// <summary>Título da janela "Move Stackable Item" (a que pergunta a quantidade), que vem com o programa.</summary>
-    public static string MoveDialogPath => Path.Combine(AppContext.BaseDirectory, "imagens", "move stackable item.png");
+    /// <summary>
+    /// Título da janela "Move Stackable Item" (a que pergunta a quantidade), que vem com o programa. Visual novo
+    /// do jogo (bordas verdes); nome novo de propósito, porque a imagem antiga já está na pasta de quem usa e não é trocada.
+    /// </summary>
+    public static string MoveDialogPath => Path.Combine(AppContext.BaseDirectory, "imagens", "move stackable item v2.png");
+
+    // Botões da janela, a partir do canto de cima/esquerda da imagem do título (medido num print 2560x1369).
+    // No visual novo o Enter/Esc não fecham mais a janela: precisa clicar.
+    static readonly Point MoveOk = new(49, 120), MoveCancel = new(165, 120);
+
+    /// <summary>Clica no OK (ou no Cancel) da janela "Move Stackable Item" achada em <paramref name="at"/>.</summary>
+    static void ClickMoveDialog(IntPtr hwnd, Point at, bool ok)
+    {
+        var b = ok ? MoveOk : MoveCancel;
+        Click(hwnd, false, at.X + b.X, at.Y + b.Y);
+    }
 
     /// <summary>
     /// Empilhar food: se tiver dois montinhos da mesma comida na área, arrasta o menor (a food que acabou de ser
@@ -413,16 +427,16 @@ public sealed class AutoEngine : IDisposable
             Post($"{name}  [{r.Name}]  empilhar {food}: arrastou ({from.At.X},{from.At.Y}) até ({to.At.X},{to.At.Y})");
             // mais de 1: confirma a janela de quantidade (já vem com tudo marcado). Mesmo achando que era 1, olha
             // se ela abriu (o número pode não ter sido lido) para não deixar a janela esperando.
-            bool dialog = WaitMoveDialog(t.Hwnd, tries: from.Digits > 0 ? 4 : 2);
-            if (from.Digits > 0 && !dialog) { Stop($"arrastou {food} mas a janela \"Move Stackable Item\" não apareceu"); return true; }
-            if (dialog)
+            var dialog = WaitMoveDialog(t.Hwnd, tries: from.Digits > 0 ? 4 : 2);
+            if (from.Digits > 0 && dialog == null) { Stop($"arrastou {food} mas a janela \"Move Stackable Item\" não apareceu"); return true; }
+            if (dialog is { } at)
             {
-                PressKey(t.Hwnd, Keys.Return);
+                ClickMoveDialog(t.Hwnd, at, ok: true);
                 Thread.Sleep(400);
-                if (WaitMoveDialog(t.Hwnd, tries: 1))
+                if (WaitMoveDialog(t.Hwnd, tries: 1) is { } still)
                 {
-                    PressKey(t.Hwnd, Keys.Escape); // não deixa a janela aberta
-                    Stop("a janela \"Move Stackable Item\" não fechou com Enter");
+                    ClickMoveDialog(t.Hwnd, still, ok: false); // não deixa a janela aberta
+                    Stop("a janela \"Move Stackable Item\" não fechou com o OK");
                     return true;
                 }
             }
@@ -442,7 +456,7 @@ public sealed class AutoEngine : IDisposable
 
     /// <summary>
     /// Vigia da janela "Move Stackable Item": se um clique direito chegou junto com o arrastar, ela pode ficar aberta
-    /// esperando o Enter. A cada segundo olha se ela está na tela; se continuar lá por mais de 1,5 s, aperta Enter.
+    /// esperando. A cada segundo olha se ela está na tela; se continuar lá por mais de 1,5 s, clica no OK.
     /// Devolve true enquanto ela estiver aberta (aí nada mais é enviado para esta janela, para não piorar).
     /// </summary>
     bool StuckMoveDialog(Target t, long now)
@@ -451,28 +465,28 @@ public sealed class AutoEngine : IDisposable
         _dialogCheckAt[t.Hwnd] = now + DialogCheckMs;
         if (ImageFinder.Load(MoveDialogPath) is not { } f) return false;
         using var shot = Native.CaptureClient(t.Hwnd);
-        if (shot == null || f.Find(shot) == null) { _dialogSince.Remove(t.Hwnd); return false; }
+        if (shot == null || f.Find(shot) is not { } at) { _dialogSince.Remove(t.Hwnd); return false; }
         if (!_dialogSince.TryGetValue(t.Hwnd, out long since)) { _dialogSince[t.Hwnd] = now; return true; }
         if (now - since < DialogStuckMs) return true;
-        PressKey(t.Hwnd, Keys.Return);
+        ClickMoveDialog(t.Hwnd, at, ok: true);
         _dialogSince.Remove(t.Hwnd);
         _dialogCheckAt[t.Hwnd] = now + 500; // confere logo se fechou
-        Post($"{ShortTitle(t.Title)}  a janela \"Move Stackable Item\" ficou aberta: apertou Enter");
+        Post($"{ShortTitle(t.Title)}  a janela \"Move Stackable Item\" ficou aberta: clicou no OK");
         return true;
     }
 
-    /// <summary>Espera a janela "Move Stackable Item" aparecer (tira foto algumas vezes). True se viu.</summary>
-    static bool WaitMoveDialog(IntPtr hwnd, int tries = 4)
+    /// <summary>Espera a janela "Move Stackable Item" aparecer (tira foto algumas vezes). Devolve onde viu o título, ou null.</summary>
+    static Point? WaitMoveDialog(IntPtr hwnd, int tries = 4)
     {
         var f = ImageFinder.Load(MoveDialogPath);
-        if (f == null) return false;
+        if (f == null) return null;
         for (int i = 0; i < tries; i++)
         {
             Thread.Sleep(250);
             using var shot = Native.CaptureClient(hwnd);
-            if (shot != null && f.Find(shot) != null) return true;
+            if (shot != null && f.Find(shot) is { } at) return at;
         }
-        return false;
+        return null;
     }
 
     /// <summary>Toque rápido numa tecla (mesma trava das outras: só no Medivia).</summary>
@@ -642,13 +656,14 @@ public sealed class AutoEngine : IDisposable
     public static async Task PressComboAsync(IntPtr hwnd, Keys modifier, Keys key)
     {
         if (!Native.IsMediviaWindow(hwnd)) return;
-        Native.PostKeyDown(hwnd, modifier);
+        // SendMessage (e não PostMessage): senão o jogo recebe também a letra solta ("k") como texto digitado
+        await Task.Run(() => Native.SendKeyDown(hwnd, modifier));
         await Task.Delay(Random.Shared.Next(30, 61));
-        Native.PostKeyDown(hwnd, key);
+        await Task.Run(() => Native.SendKeyDown(hwnd, key));
         await Task.Delay(Random.Shared.Next(30, 91));
-        Native.PostKeyUp(hwnd, key);
+        await Task.Run(() => Native.SendKeyUp(hwnd, key));
         await Task.Delay(Random.Shared.Next(30, 61));
-        Native.PostKeyUp(hwnd, modifier);
+        await Task.Run(() => Native.SendKeyUp(hwnd, modifier));
     }
 
     /// <summary>Aperta e solta a tecla na janela (solta depois de 30–90 ms, como um toque).</summary>
