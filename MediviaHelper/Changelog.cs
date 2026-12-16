@@ -11,6 +11,11 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 8, 3), new Item[]
+        {
+            new("Twitch Drops em 160p de verdade", "a live que a extensão abre agora fica mesmo na menor qualidade (160p) e sem o chat. Se a Twitch voltar a qualidade sozinha, a extensão baixa de novo em poucos segundos."),
+            new("Qualidade das suas lives", "as lives que você abre continuam na qualidade que você escolheu. Se a versão anterior deixou as suas lives em 160p, elas voltam para o automático da Twitch."),
+        }),
         new(new Version(1, 8, 2), new Item[]
         {
             new("Twitch Drops mais leve", "a live que a extensão abre agora fica em 160p e sem o chat, que eram o que deixava o Chrome travando. O drop conta igual em qualquer qualidade. As lives que você mesmo abre continuam na qualidade de sempre."),
