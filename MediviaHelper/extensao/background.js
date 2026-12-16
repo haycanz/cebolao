@@ -12,11 +12,20 @@ const NOT_CHANNEL = new Set(["directory", "videos", "settings", "drops", "invent
   "subscriptions", "wallet", "friends", "messages", "following", "turbo", "store", "prime", "login", "signup", "moderator",
   "popout", "embed", "u", "team", "broadcast", "creatorcamp", "event", "products", "bits", "redeem", "payments", ""]);
 
-let running = false;
+let running = false, runningSince = 0, soon = null, closedByUser = false;
 
 chrome.runtime.onInstalled.addListener(start);
 chrome.runtime.onStartup.addListener(start);
 chrome.alarms.onAlarm.addListener(a => { if (a.name === "check") check(); });
+// fechou a aba da live (ou a janelinha dela): não espera o minuto, confere em seguida
+chrome.tabs.onRemoved.addListener(async tabId => {
+  const { tabId: own, watchTab } = await chrome.storage.local.get(["tabId", "watchTab"]);
+  if (tabId !== own && tabId !== watchTab) return;
+  await chrome.storage.local.remove(tabId === own ? ["tabId", "lastLogin", "strikes", "watchTab"] : ["watchTab", "lastLogin"]);
+  closedByUser = true;
+  clearTimeout(soon);
+  soon = setTimeout(check, 3000);
+});
 start();
 
 function start() {
@@ -27,7 +36,7 @@ function start() {
 // ------------------------------------------------------------------ conversa com o Cebolão
 async function askCebolao() {
   try {
-    const r = await fetch(CEBOLAO, { cache: "no-store" });
+    const r = await fetch(CEBOLAO, { cache: "no-store", signal: AbortSignal.timeout(5000) });
     return await r.json();
   } catch {
     return null; // Cebolão fechado
@@ -45,11 +54,23 @@ function badge(text, color) {
 
 // ------------------------------------------------------------------ rotina principal
 async function check() {
-  if (running) return;
+  if (running && Date.now() - runningSince < 3 * 60_000) return; // (se travou mais de 3 minutos, roda de novo)
   running = true;
+  runningSince = Date.now();
   try {
     const st = await askCebolao();
     if (!st) { badge("", null); chrome.action.setTitle({ title: "Cebolão Twitch Drops: Cebolão fechado" }); return; }
+    // o Cebolão foi atualizado e já salvou a extensão nova na pasta: recarrega (uma vez por versão)
+    const mine = chrome.runtime.getManifest().version;
+    if (st.version && st.version !== mine) {
+      const { reloadedFor } = await chrome.storage.local.get("reloadedFor");
+      if (reloadedFor !== st.version) {
+        await chrome.storage.local.set({ reloadedFor: st.version });
+        tell(`extensão atualizada (${mine} → ${st.version})`);
+        chrome.runtime.reload();
+        return;
+      }
+    }
     if (!st.enabled) { badge("off", "#777"); chrome.action.setTitle({ title: "Cebolão Twitch Drops: desligado no Cebolão" }); return; }
 
     const ok = await findWatching();
@@ -57,12 +78,14 @@ async function check() {
       badge("ON", "#2e9e44");
       chrome.action.setTitle({ title: `Cebolão Twitch Drops: assistindo ${ok.login}` });
       chrome.tabs.update(ok.tab.id, { autoDiscardable: false }).catch(() => {});
+      await chrome.storage.local.set({ watchTab: ok.tab.id });
       const last = (await chrome.storage.local.get("lastLogin")).lastLogin;
       if (last !== ok.login) { await chrome.storage.local.set({ lastLogin: ok.login }); tell(`assistindo ${ok.login} (Medivia Online, no ar)`); }
       if (ok.tab.id === (await ownTab())?.id) await keepPlaying(ok.tab.id);
       return;
     }
     badge("...", "#c87a00");
+    if (closedByUser) { closedByUser = false; tell("a aba da live foi fechada, abrindo outra"); }
     await openLive();
   } catch (e) {
     tell("erro: " + (e && e.message ? e.message : e));
@@ -117,8 +140,9 @@ async function findWatching() {
 }
 
 async function closeOwnTab(tab, msg) {
+  // limpa antes de fechar, para o onRemoved não achar que foi o usuário que fechou
+  await chrome.storage.local.remove(["tabId", "lastLogin", "strikes", "watchTab"]);
   try { await chrome.tabs.remove(tab.id); } catch { } // a última aba fecha a janelinha junto
-  await chrome.storage.local.remove(["tabId", "lastLogin", "strikes"]);
   tell(msg);
 }
 
@@ -195,6 +219,7 @@ async function openLive() {
 async function gql(query) {
   const r = await fetch("https://gql.twitch.tv/gql", {
     method: "POST",
+    signal: AbortSignal.timeout(15000),
     headers: { "Client-Id": CLIENT_ID, "Content-Type": "application/json" },
     body: JSON.stringify({ query }),
   });

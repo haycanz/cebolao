@@ -11,6 +11,11 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 8, 1), new Item[]
+        {
+            new("Twitch Drops", "quando você fecha a aba (ou a janelinha) da live, a extensão percebe na hora e abre outra em poucos segundos, em vez de esperar até 1 minuto. Ela abre minimizada, então olhe o log do Cebolão: aparece \"a aba da live foi fechada, abrindo outra\" e o nome do canal."),
+            new("Extensão se atualiza sozinha", "quando o Cebolão traz uma versão nova da extensão do Twitch Drops, ele salva por cima na pasta e a extensão se recarrega sozinha. Não precisa mais reinstalar pelo botão."),
+        }),
         new(new Version(1, 8, 0), new Item[]
         {
             new("Twitch Drops", "nova caixinha nas Opções: mantém uma live de Medivia Online aberta no Chrome para ganhar os drops. Se nenhuma aba tiver uma live da categoria no ar, abre uma sozinha numa janelinha minimizada do Chrome (sem tirar o foco do jogo), e quando a live sai do ar (ou muda de jogo) fecha essa aba sozinho e abre outra. Se o Chrome estiver fechado, abre ele minimizado."),

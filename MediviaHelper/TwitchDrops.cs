@@ -31,6 +31,7 @@ internal sealed class TwitchDrops : IDisposable
 
     public TwitchDrops()
     {
+        UpdateSavedExtension();
         try { _listener.Start(); Listening = true; _ = AcceptLoop(); }
         catch { Listening = false; } // porta ocupada (outro Cebolão aberto?)
     }
@@ -81,7 +82,7 @@ internal sealed class TwitchDrops : IDisposable
                         if (msg.Length > 300) msg = msg[..300];
                         Post(() => Message?.Invoke(msg));
                     }
-                    body = _enabled ? "{\"enabled\":true}" : "{\"enabled\":false}";
+                    body = $"{{\"enabled\":{(_enabled ? "true" : "false")},\"version\":\"{ExtensionVersion}\"}}";
                 }
                 else { status = 404; body = "{}"; }
                 var bytes = Encoding.UTF8.GetBytes(body);
@@ -137,6 +138,35 @@ internal sealed class TwitchDrops : IDisposable
             src.CopyTo(f);
         }
         return dir;
+    }
+
+    /// <summary>Versão da extensão que vem dentro do exe (do manifest.json).</summary>
+    public static readonly string ExtensionVersion = ReadVersion();
+
+    static string ReadVersion()
+    {
+        try
+        {
+            using var src = typeof(TwitchDrops).Assembly.GetManifestResourceStream("extensao/manifest.json")!;
+            using var doc = System.Text.Json.JsonDocument.Parse(src);
+            return doc.RootElement.GetProperty("version").GetString() ?? "";
+        }
+        catch { return ""; }
+    }
+
+    /// <summary>Se a extensão já foi instalada (a pasta existe) e é de outra versão, salva a nova por cima.
+    /// A extensão vê a versão nova na resposta do Cebolão e se recarrega sozinha.</summary>
+    public static void UpdateSavedExtension()
+    {
+        try
+        {
+            var manifest = Path.Combine(ExtensionFolder, "manifest.json");
+            if (!File.Exists(manifest)) return;
+            using (var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(manifest)))
+                if (doc.RootElement.TryGetProperty("version", out var v) && v.GetString() == ExtensionVersion) return;
+            SaveExtension();
+        }
+        catch { }
     }
 
     /// <summary>Abre a página de extensões do Chrome (chrome:// não abre pelo Windows, só passando para o chrome.exe).</summary>
