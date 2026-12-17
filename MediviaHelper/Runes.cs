@@ -38,6 +38,7 @@ public static class Runes
         new RuneInfo("explosion", "Explosion", "encreo mas amplio", 145, "explosion.png"),
         new RuneInfo("mw", "Magic Wall", "encreo mer tera", 250, "mw.png"),
         new RuneInfo("destroyfield", "Destroy Field", "enthar mer", 60, "destroy field.png"),
+        new RuneInfo("blank", "Blank Rune", "encreo min", 20, "blank_rune.gif"),
     };
 
     /// <summary>Id da ethereal spear: dá para fazer só uma a cada 30 minutos.</summary>

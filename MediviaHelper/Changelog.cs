@@ -11,6 +11,10 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 8, 5), new Item[]
+        {
+            new("Blank Rune", "nova runa na lista para fazer runas: Blank Rune (\"encreo min\", 20 de mana)."),
+        }),
         new(new Version(1, 8, 4), new Item[]
         {
             new("Twitch Drops com o chat na tela", "a live que a extensão abre agora mostra o chat de novo. Com o chat escondido a Twitch não estava contando a sua view. A qualidade continua em 160p."),
