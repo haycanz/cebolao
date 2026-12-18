@@ -157,3 +157,93 @@ internal static class BackpackFinder
     public static Rectangle Area(Point origin) =>
         new(origin.X, origin.Y, (Cols - 1) * Pitch + SlotSize, (Rows - 1) * Pitch + SlotSize);
 }
+
+/// <summary>As backpacks que vêm com o programa (pasta backpacks): imagem e o nome que aparece no título da janela no jogo.</summary>
+internal static class BackpackCatalog
+{
+    public sealed record Item(string File, string Name, Image? Image)
+    {
+        public override string ToString() => Name;
+    }
+
+    static readonly string[] Files =
+    {
+        "Backpack.gif", "Beige_Backpack.png", "Blue_Backpack.png", "Cyan_Backpack.png", "Green_Backpack.png",
+        "Green_Backpack_Luana.png", "Grey_Backpack.png", "Orange_Backpack.png", "Pink_Backpack.png", "Purple_Backpack.png",
+        "Red_Backpack.png", "Yellow_Backpack.png",
+    };
+
+    static List<Item>? _all;
+    public static IReadOnlyList<Item> All => _all ??= Files.Select(f => new Item(f, NameOf(f), Embedded.Image("backpacks/" + f))).ToList();
+
+    public static Item? Find(string file) => All.FirstOrDefault(i => i.File.Equals(file, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>"Blue_Backpack.png" → "Blue backpack" (como no título da janela no jogo); "Backpack.gif" → "Backpack".</summary>
+    static string NameOf(string file)
+    {
+        var n = Path.GetFileNameWithoutExtension(file);
+        int i = n.IndexOf("_Backpack", StringComparison.OrdinalIgnoreCase);
+        return i < 0 ? "Backpack" : n[..i] + " backpack";
+    }
+
+    /// <summary>
+    /// O texto lido no título da janela é desta backpack? Aceita o nome cortado no fim ("Purple back...") e um ou
+    /// dois erros de leitura.
+    /// </summary>
+    public static bool TitleMatches(string read, string name)
+    {
+        bool cut = read.Contains("...") || read.Contains('…');
+        string Clean(string s) => new string(s.ToLowerInvariant().Where(c => char.IsLetter(c) || c == ' ').ToArray()).Trim();
+        string t = Clean(read.Replace("...", "").Replace("…", "")), n = Clean(name);
+        // pedacinho do ícone da janela lido como letra ("k purple back"): tira palavras de 1-2 letras do começo
+        var words = t.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        while (words.Count > 1 && words[0].Length <= 2) words.RemoveAt(0);
+        t = string.Join(" ", words);
+        if (t.Length < 4) return false;
+        if (cut) return n.StartsWith(t) || (t.Length >= 6 && Distance(t, n[..Math.Min(n.Length, t.Length)]) <= 1);
+        return Distance(t, n) <= (n.Length >= 10 ? 2 : 1);
+    }
+
+    /// <summary>O nome de backpack mais parecido com o texto lido (null se nenhum bate, ou se dois batem igual).</summary>
+    public static string? Best(string read)
+    {
+        var hits = All.Select(i => i.Name).Distinct().Where(n => TitleMatches(read, n)).ToList();
+        if (hits.Count <= 1) return hits.FirstOrDefault();
+        string t = new string(read.ToLowerInvariant().Where(c => char.IsLetter(c) || c == ' ').ToArray()).Trim();
+        var scored = hits.Select(n => (n, d: Distance(t, n.ToLowerInvariant()))).OrderBy(x => x.d).ToList();
+        return scored[0].d < scored[1].d ? scored[0].n : null;
+    }
+
+    static int Distance(string a, string b)
+    {
+        var d = new int[a.Length + 1, b.Length + 1];
+        for (int i = 0; i <= a.Length; i++) d[i, 0] = i;
+        for (int j = 0; j <= b.Length; j++) d[0, j] = j;
+        for (int i = 1; i <= a.Length; i++)
+            for (int j = 1; j <= b.Length; j++)
+                d[i, j] = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+        return d[a.Length, b.Length];
+    }
+
+    /// <summary>Onde fica o nome no título da janela da backpack cujo primeiro quadradinho começa em <paramref name="origin"/>.</summary>
+    public static Rectangle TitleArea(Point origin) => new(origin.X + 20, origin.Y - 22, 106, 20);
+
+    /// <summary>Lê o nome no título da janela da backpack (texto vazio se não conseguiu).</summary>
+    public static async Task<string> ReadTitleAsync(Bitmap shot, Point origin, int scale = 3, int dx = 0) =>
+        string.Join(" ", (await Ocr.ReadAsync(shot, Rectangle.Inflate(TitleArea(origin), dx, 0), scale: scale)).Select(l => l.Text)).Trim();
+
+    /// <summary>
+    /// Que backpack é esta (pelo nome no título)? O leitor de texto erra às vezes, então lê de alguns jeitos
+    /// (tamanhos diferentes) e junta os nomes reconhecidos. Vazio = não reconheceu o nome.
+    /// </summary>
+    public static async Task<HashSet<string>> IdentifyAsync(Bitmap shot, Point origin)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (scale, dx) in new[] { (3, 0), (2, 0), (4, 0), (3, 2) })
+        {
+            var t = await ReadTitleAsync(shot, origin, scale, dx);
+            if (Best(t) is { } n) names.Add(n);
+        }
+        return names;
+    }
+}

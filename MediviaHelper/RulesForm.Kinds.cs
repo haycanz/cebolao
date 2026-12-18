@@ -36,6 +36,9 @@ public partial class RulesForm
         public IconButton? BlankHelpIcon;
         public CheckBox? StoreBlanks;
         public GradientLabel? BlankWarn;
+        /// <summary>Backpack principal (nunca guarda blank runes nela) e o aviso.</summary>
+        public ComboBox? MainBp;
+        public GradientLabel? MainWarn;
         public Button Check = null!;
     }
     SpellUi _runeUi = null!, _ammoUi = null!, _sp = null!;
@@ -311,6 +314,27 @@ public partial class RulesForm
                 "backpack aberta no jogo que esteja vazia (qualquer cor), ou que " +
                 "já tenha só blank runes. Continua nessa backpack até encher; aí procura outra. Sem nenhuma backpack assim aberta, " +
                 "ele desliga a regra e avisa no log.");
+
+            // backpack principal: escolhe pela imagem; o Cebolão lê o nome no título da janela no jogo e nunca guarda nela
+            var mb = u.MainBp = new ComboBox
+            {
+                Width = 200, DropDownStyle = ComboBoxStyle.DropDownList, DrawMode = DrawMode.OwnerDrawFixed,
+                ItemHeight = (int)Math.Round(34 * DeviceDpi / 96.0), MaxDropDownItems = 13,
+            };
+            mb.Items.Add("(nenhuma)");
+            foreach (var item in BackpackCatalog.All) mb.Items.Add(item);
+            mb.DrawItem += DrawBackpackItem;
+            mb.SelectedIndexChanged += (_, _) =>
+            {
+                Edit(r => r.MainBackpack = mb.SelectedItem is BackpackCatalog.Item it ? it.File : "");
+                if (!_suppress) { ShowMainWarn(u, Selected); UpdateLive(); }
+            };
+            b.Row("Backpack principal:", mb,
+                "Escolha a backpack que você usa como principal (a que fica no slot de backpack do personagem). O Cebolão lê o nome " +
+                "no título das janelas de backpack no jogo e NUNCA arrasta blank runes para dentro dela. As blank runes que estiverem " +
+                "soltas nela são levadas para as outras backpacks. Use uma cor diferente da principal nas backpacks das blank runes.");
+            u.MainWarn = new GradientLabel("") { Margin = new Padding(3, 0, 3, 8) };
+            b.Full(u.MainWarn);
         }
 
         u.Words = new Label { AutoSize = true, Margin = new Padding(3, 6, 3, 6), Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
@@ -387,6 +411,38 @@ public partial class RulesForm
         r.RuneId = rune.Id;
         r.RuneMana = rune.Mana;
         AutoRename(r);
+    }
+
+    /// <summary>Aviso embaixo da backpack principal: as blank runes não vão para dentro dela.</summary>
+    static void ShowMainWarn(SpellUi u, KeyRule? r)
+    {
+        if (u.MainWarn == null) return;
+        var it = r == null ? null : BackpackCatalog.Find(r.MainBackpack);
+        bool blank = r != null && (r.UsesBlankCombo || r.RuneId == KeyRule.BlankId);
+        u.MainWarn.Visible = blank && it != null;
+        if (it != null)
+            u.MainWarn.Text = $"As blank runes NUNCA vão ser arrastadas para dentro da {it.Name} (sua backpack principal). " +
+                              "Guarde as blank runes em backpacks de outra cor.";
+    }
+
+    /// <summary>Item do dropdown de backpacks: a imagem e o nome.</summary>
+    void DrawBackpackItem(object? sender, DrawItemEventArgs e)
+    {
+        if (sender is not ComboBox cb || e.Index < 0) return;
+        bool sel = (e.State & DrawItemState.Selected) != 0;
+        var back = sel ? (Theme.IsMedivia ? Theme.MSelect : SystemColors.Highlight) : cb.BackColor;
+        using (var br = new SolidBrush(back)) e.Graphics.FillRectangle(br, e.Bounds);
+        int x = e.Bounds.X + 4;
+        int h = Math.Min(32, e.Bounds.Height - 2);
+        if (cb.Items[e.Index] is BackpackCatalog.Item it && it.Image != null)
+        {
+            e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+            e.Graphics.DrawImage(it.Image, new Rectangle(x, e.Bounds.Y + (e.Bounds.Height - h) / 2, h, h));
+        }
+        x += h + 6;
+        var fore = sel && !Theme.IsMedivia ? SystemColors.HighlightText : cb.ForeColor;
+        TextRenderer.DrawText(e.Graphics, cb.Items[e.Index].ToString(), cb.Font, new Rectangle(x, e.Bounds.Y, e.Bounds.Right - x, e.Bounds.Height),
+            fore, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
     }
 
     /// <summary>A hotkey seguinte na lista (para a blank e a outra runa não ficarem na mesma).</summary>
@@ -530,6 +586,13 @@ public partial class RulesForm
                         {
                             u.StoreBlanks.Checked = r.StoreBlanks;
                             ShowRow(u.StoreBlanks, blank);
+                        }
+                        if (u.MainBp != null)
+                        {
+                            var it = BackpackCatalog.Find(r.MainBackpack);
+                            u.MainBp.SelectedIndex = it == null ? 0 : u.MainBp.Items.IndexOf(it);
+                            ShowRow(u.MainBp, blank); // só com a Blank Rune
+                            ShowMainWarn(u, r);
                         }
                         if (u.BlankKey != null)
                         {

@@ -115,6 +115,8 @@ public class KeyRule
 
     /// <summary>Depois de fazer uma blank rune, arrasta ela para uma backpack vazia (e continua nela até encher).</summary>
     public bool StoreBlanks { get; set; } = true;
+    /// <summary>Backpack principal (arquivo da pasta backpacks, ex.: "Blue_Backpack.png"): nunca guarda blank runes nela. "" = nenhuma.</summary>
+    public string MainBackpack { get; set; } = "";
 
     /// <summary>Faz blank runes (só ela ou junto com outra runa) e guarda numa backpack vazia.</summary>
     [System.Text.Json.Serialization.JsonIgnore]

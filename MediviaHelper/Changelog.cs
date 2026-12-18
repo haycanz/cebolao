@@ -11,6 +11,10 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 8, 7), new Item[]
+        {
+            new("Backpack principal", "na regra de fazer runas, com a Blank Rune marcada, escolha a sua backpack principal pela imagem. O Cebolão lê o nome no título das janelas de backpack no jogo e nunca arrasta blank runes para dentro dela; as blank runes soltas nela vão para as outras backpacks. Se não conseguir ler o nome de uma backpack, ele também não guarda nela."),
+        }),
         new(new Version(1, 8, 6), new Item[]
         {
             new("Mínimo de blank runes", "na regra de fazer runas, com a Blank Rune marcada, agora dá para escolher a quantidade mínima: 1 runa, 1 BP (20 runas), 2 BP, 3 BP... O Cebolão conta as blank runes que aparecem na janela do jogo e só faz quando tiver menos que o mínimo, até chegar nele. Deixe abertas as mochilas das blank runes."),

@@ -441,6 +441,21 @@ public sealed class AutoEngine : IDisposable
         Bitmap? Shot() => Native.CaptureClient(t.Hwnd);
         const int Full = BackpackFinder.Cols * BackpackFinder.Rows;
 
+        // backpack principal: nunca guarda nela. Reconhece pelo nome no título da janela; se não conseguir ler o
+        // nome, também não usa (não arrisca)
+        string? main = BackpackCatalog.Find(r.MainBackpack)?.Name;
+        var known = new List<(Point Origin, bool Bad)>();
+        async Task<bool> IsMain(Bitmap shot, Point o)
+        {
+            if (main == null) return false;
+            foreach (var k in known) if (Math.Abs(k.Origin.X - o.X) < 6 && Math.Abs(k.Origin.Y - o.Y) < 6) return k.Bad;
+            var names = await BackpackCatalog.IdentifyAsync(shot, o);
+            bool bad = names.Count == 0 || names.Contains(main);
+            if (names.Count == 0) PostOnce($"{name}  [{r.Name}]  não consegui ler o nome da backpack em ({o.X},{o.Y}): não guarda nela (pode ser a principal)");
+            known.Add((o, bad));
+            return bad;
+        }
+
         int moved = 0, fails = 0, misses = 0;
         bool announced = false;
         for (int step = 0; step < 300 && fails < 3; step++)
@@ -459,7 +474,9 @@ public sealed class AutoEngine : IDisposable
             var again = finder.ItemCenters(shot);
             if (again.Count != blanks.Count || !again.All(p => blanks.Any(q => ImageFinder.SameSlotAs(p, q)))) continue;
 
-            var stores = BackpackFinder.BlankBackpacks(shot, again);
+            var stores = new List<(Point Origin, int Blanks, int Empty)>();
+            foreach (var bp in BackpackFinder.BlankBackpacks(shot, again))
+                if (!await IsMain(shot, bp.Origin)) stores.Add(bp); // a principal não conta como backpack de blank runes
             var loose = again.Where(p => !stores.Any(b => BackpackFinder.Area(b.Origin).Contains(p)))
                              .OrderBy(p => p.Y).ThenBy(p => p.X).ToList();
             if (loose.Count == 0) break; // todas guardadas
@@ -471,7 +488,9 @@ public sealed class AutoEngine : IDisposable
 
             // backpack de destino: a que já está sendo enchida, enquanto tiver lugar
             Point? free = null;
-            if (_blankTarget.TryGetValue(key, out var target))
+            if (_blankTarget.TryGetValue(key, out var target) && await IsMain(shot, target))
+                _blankTarget.TryRemove(key, out _); // virou a principal (trocou a escolha): não usa mais
+            else if (_blankTarget.ContainsKey(key))
             {
                 free = BackpackFinder.FreeSlot(shot, target);
                 if (free == null)
@@ -484,7 +503,9 @@ public sealed class AutoEngine : IDisposable
             }
             if (free == null)
             {
-                if (BackpackFinder.FindFillable(shot, again) is not { } empty)
+                var pick = stores.Where(b => b.Empty > 0).OrderByDescending(b => b.Blanks).ThenBy(b => b.Origin.Y).ThenBy(b => b.Origin.X)
+                                 .Select(b => (Point?)b.Origin).FirstOrDefault();
+                if (pick is not { } empty)
                 {
                     // sem lugar para guardar: desliga a regra (senão as blank runes ficam se acumulando na mochila)
                     r.Enabled = false;
