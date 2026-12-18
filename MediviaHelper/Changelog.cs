@@ -11,6 +11,10 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 8, 12), new Item[]
+        {
+            new("Sem backpack vazia: desliga só a Blank Rune", "com Blank Rune e outra runa (ex.: GFB) no mesmo personagem, quando não tem backpack vazia para guardar as blank runes, o Cebolão desliga só a Blank Rune (tira ela da regra, ou desliga a regra só de Blank Rune) e continua fazendo a GFB. Não tenta mais fazer blank rune depois; para voltar, abra uma backpack vazia e marque a Blank Rune de novo."),
+        }),
         new(new Version(1, 8, 11), new Item[]
         {
             new("Sem backpack vazia com Blank Rune + outra runa", "quando a regra faz Blank Rune junto com outra runa (ex.: GFB), ou quando a Blank Rune e a GFB estão em regras separadas no mesmo personagem, e não tem backpack vazia para guardar as blank runes, o Cebolão não desliga mais a regra: para só as blank runes e faz a GFB com as blank runes que já tem. Quando elas acabam, tenta fazer blank rune de novo (as backpacks esvaziadas pela GFB servem para guardar). Com só a Blank Rune, continua desligando a regra como antes."),

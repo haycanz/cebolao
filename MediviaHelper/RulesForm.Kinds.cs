@@ -324,8 +324,8 @@ public partial class RulesForm
                 "Depois de fazer todas as blank runes (chegou no mínimo ou acabou a mana), ele arrasta todas, uma depois da outra, para uma " +
                 "backpack aberta no jogo que esteja vazia (qualquer cor), ou que " +
                 "já tenha só blank runes. Continua nessa backpack até encher; aí procura outra. Sem nenhuma backpack assim aberta, " +
-                "ele desliga a regra e avisa no log. Com outra runa junto (ex.: GFB), não desliga: para só as blank runes e faz a outra " +
-                "runa com as blank runes que já tem; quando elas acabam, tenta fazer blank rune de novo.");
+                "ele desliga a regra e avisa no log. Com outra runa (ex.: GFB) na mesma regra ou noutra regra do personagem, desliga só a " +
+                "Blank Rune e a outra runa continua.");
 
             // backpack principal: escolhe pela imagem; o Cebolão lê o nome no título da janela no jogo e nunca guarda nela
             var mb = u.MainBp = new ComboBox

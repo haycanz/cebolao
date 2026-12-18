@@ -226,7 +226,12 @@ public class MainForm : Form
         root.Controls.Add(auto);
         AddLog($"Automação desligada. Configure as teclas e marque o personagem que deve rodar (ou aperte {ToggleKeyName} para todos).");
         _engine.Log += AddLog;
-        _engine.Alert += msg => AddLog(msg, fancy: true);
+        _engine.BlankRemoved += (r, msg) =>
+        {
+            r.BlankToo = false;
+            _cfg.Save(); // continua sem a blank rune se fechar o programa
+            AddLog(msg, fancy: true);
+        };
         _engine.RuleDisabled += (r, msg) =>
         {
             r.Enabled = false;

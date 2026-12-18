@@ -59,8 +59,8 @@ public sealed class AutoEngine : IDisposable
     public event Action<string>? Log;
     /// <summary>Uma regra foi desligada pela automação (ex.: sem backpack vazia para as blank runes): (regra, mensagem de destaque).</summary>
     public event Action<KeyRule, string>? RuleDisabled;
-    /// <summary>Aviso de destaque no log, sem desligar nada.</summary>
-    public event Action<string>? Alert;
+    /// <summary>A automação tirou a Blank Rune de uma regra de blank + outra runa (ficou só a outra runa): (regra, mensagem de destaque).</summary>
+    public event Action<KeyRule, string>? BlankRemoved;
     public event Action<bool>? RunningChanged;
 
     public AutoEngine(AppConfig cfg, Func<List<Target>> findWindows)
@@ -518,8 +518,8 @@ public sealed class AutoEngine : IDisposable
     /// e confere que a backpack ganhou a runa. Só troca de backpack quando essa encher; sem nenhuma para guardar,
     /// desliga a regra.
     /// <paramref name="keepRule"/>: tem outra runa gastando as blank runes (na mesma regra ou numa regra separada do
-    /// mesmo personagem). Aí, sem lugar para guardar, não desliga nada: para só as blank runes e passa a vez para a
-    /// outra runa, que gasta as blank runes que já tem (e assim esvazia backpacks para a próxima rodada).
+    /// mesmo personagem). Aí, sem lugar para guardar, desliga só a Blank Rune (tira da regra, ou desliga a regra só
+    /// de blank) e a outra runa continua.
     /// </summary>
     async Task StoreAllBlanksAsync(KeyRule r, Target t, string name, bool keepRule = false)
     {
@@ -597,13 +597,26 @@ public sealed class AutoEngine : IDisposable
             {
                 var pick = stores.Where(b => b.Empty > 0).OrderByDescending(b => b.Blanks).ThenBy(b => b.Origin.Y).ThenBy(b => b.Origin.X)
                                  .Select(b => (Point?)b.Origin).FirstOrDefault();
+                if (pick == null && keepRule && r.UsesBlankCombo)
+                {
+                    // sem lugar para guardar, com outra runa na mesma regra: tira só a Blank Rune da regra (de vez) e
+                    // ela continua fazendo a outra runa
+                    string other = Runes.Find(r.RuneId)?.Name ?? "a outra runa";
+                    r.BlankToo = false;
+                    _blankPhase.TryRemove(key, out _);
+                    _next[key] = _clock.ElapsedMilliseconds + 500;
+                    string msg = $"{name}  [{r.Name}]  SEM BACKPACK VAZIA para as blank runes: desligou só a Blank Rune desta regra, agora faz só {other}.";
+                    if (_ui != null) _ui.Post(_ => BlankRemoved?.Invoke(r, msg), null); else BlankRemoved?.Invoke(r, msg);
+                    return;
+                }
                 if (pick == null && keepRule)
                 {
-                    // sem lugar para guardar, mas tem outra runa para gastar as blank runes: ela faz a vez dela
-                    string other = r.UsesBlankCombo ? Runes.Find(r.RuneId)?.Name ?? "a outra runa" : "a outra runa";
-                    if (r.UsesBlankCombo) _blankPhase[key] = false; else _blankEnough[key] = true;
-                    string alert = $"{name}  [{r.Name}]  SEM BACKPACK VAZIA para as blank runes: parou de fazer blank rune e agora faz {other} com as blank runes que já tem. Quando elas acabarem, tenta fazer blank rune de novo.";
-                    if (_ui != null) _ui.Post(_ => Alert?.Invoke(alert), null); else Alert?.Invoke(alert);
+                    // sem lugar para guardar, regra só de blank com outra runa noutra regra: desliga só esta (a da blank);
+                    // a outra regra continua sozinha
+                    r.Enabled = false;
+                    _next[key] = _clock.ElapsedMilliseconds + 1_000_000;
+                    string msg = $"{name}  [{r.Name}]  SEM BACKPACK VAZIA para as blank runes: regra da Blank Rune desligada; a outra runa continua.";
+                    if (_ui != null) _ui.Post(_ => RuleDisabled?.Invoke(r, msg), null); else RuleDisabled?.Invoke(r, msg);
                     return;
                 }
                 if (pick is not { } empty)
