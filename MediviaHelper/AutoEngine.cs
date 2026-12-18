@@ -33,6 +33,16 @@ public sealed class AutoEngine : IDisposable
     readonly HashSet<(string RuleId, IntPtr Hwnd)> _noFoodWarned = new();
     // runas: personagem sem mana, esperando a mana encher (regra, janela)
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _charging = new();
+    // blank rune: parado porque já tem a quantidade mínima na tela (regra, janela)
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _blankEnough = new();
+    // blank + outra runa: true = fazendo blank runes, false = fazendo a outra runa (regra, janela)
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _blankPhase = new();
+    // contagem de blank runes e hora da última runa apertada (para esperar a mochila mudar antes da próxima)
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), (int Count, long At)> _lastPress = new();
+    // guardar blank runes: backpack (canto do 1º quadradinho) que está sendo enchida (regra, janela)
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), Point> _blankTarget = new();
+    // quantas vezes seguidas a backpack de destino não teve lugar livre sem estar cheia de blank runes (print ruim, janela coberta...)
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), int> _blankTargetMiss = new();
     // fazer food: parado porque um montinho passou de 10 (regra, janela)
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _bigStack = new();
     // empilhar food: desligado porque arrastou e não juntou (regra, janela)
@@ -43,6 +53,8 @@ public sealed class AutoEngine : IDisposable
 
     /// <summary>Mensagem curta do que aconteceu (tecla enviada, janela minimizada...).</summary>
     public event Action<string>? Log;
+    /// <summary>Uma regra foi desligada pela automação (ex.: sem backpack vazia para as blank runes): (regra, mensagem de destaque).</summary>
+    public event Action<KeyRule, string>? RuleDisabled;
     public event Action<bool>? RunningChanged;
 
     public AutoEngine(AppConfig cfg, Func<List<Target>> findWindows)
@@ -103,6 +115,11 @@ public sealed class AutoEngine : IDisposable
         _busy.Clear();
         _noFoodWarned.Clear();
         _charging.Clear();
+        _blankEnough.Clear();
+        _blankPhase.Clear();
+        _lastPress.Clear();
+        _blankTarget.Clear();
+        _blankTargetMiss.Clear();
         _bigStack.Clear();
         _stackOff.Clear();
         _dialogSince.Clear();
@@ -149,7 +166,9 @@ public sealed class AutoEngine : IDisposable
             if (!active.Contains(t.Title)) continue; // automação desligada para este personagem
             if (!Native.IsWindow(t.Hwnd)) { _refreshTargets = true; continue; }
             if (_busy.TryGetValue(t.Hwnd, out var running) && !running.IsCompleted) continue; // ainda repetindo
+            // ordem da lista, com a ordem fixa: só blank rune primeiro, Fazer food antes do Comer food
             var mine = rules.Where(r => r.WindowTitle.Length == 0 || r.WindowTitle == t.Title).ToList();
+            RuleOrder.Arrange(mine, (_, _) => true);
             if (mine.Count == 0) continue;
             // com comida/fazer food: a janela de quantidade não pode ficar esquecida aberta (nada mais vai enquanto ela estiver lá)
             if (mine.Any(r => r.Kind is RuleKind.Food or RuleKind.MakeFood) && StuckMoveDialog(t, now)) continue;
@@ -229,16 +248,18 @@ public sealed class AutoEngine : IDisposable
     {
         var rune = Runes.Find(r.RuneId);
         if (rune == null) { _next[(r.Id, t.Hwnd)] = now + 60_000; PostOnce($"[{r.Name}] nenhuma {r.SpellNoun} escolhida"); return false; }
-        if (HotkeyWriter.IsDone(t.Title, r.Key, rune.Words)) return true;
+        // com blank rune junto são duas hotkeys: confere uma de cada vez
+        var (hk, words) = r.SpellHotkeys.FirstOrDefault(h => !HotkeyWriter.IsDone(t.Title, h.Key, h.Words));
+        if (hk == null) return true;
         var key = (r.Id, t.Hwnd);
         string name = ShortTitle(t.Title);
-        Post($"{name}  [{r.Name}]  conferindo a hotkey {HotkeyWriter.Label(r.Key)} no Ctrl+K (só desta vez)...");
+        Post($"{name}  [{r.Name}]  conferindo a hotkey {HotkeyWriter.Label(hk)} no Ctrl+K (só desta vez)...");
         _next[key] = now + 1_000_000; // só volta quando a conferência terminar
         _busy[t.Hwnd] = Task.Run(async () =>
         {
-            var res = await HotkeyWriter.EnsureAsync(t.Hwnd, r.Key, rune.Words, _runToken);
+            var res = await HotkeyWriter.EnsureAsync(t.Hwnd, hk, words, _runToken);
             if (_runToken.IsCancellationRequested) { _next[key] = 0; return; } // desligou no meio: confere na próxima vez
-            HotkeyWriter.MarkDone(t.Title, r.Key, rune.Words); // não confere de novo, deu certo ou não
+            HotkeyWriter.MarkDone(t.Title, hk, words); // não confere de novo, deu certo ou não
             _next[key] = _clock.ElapsedMilliseconds + 800; // dá um respiro antes da primeira runa
             Post(res.Ok ? $"{name}  [{r.Name}]  {res.Message}"
                         : $"{name}  [{r.Name}]  ATENÇÃO: {res.Message}. Não vai conferir de novo; confira a hotkey no jogo.");
@@ -255,6 +276,7 @@ public sealed class AutoEngine : IDisposable
         var key = (r.Id, t.Hwnd);
         var rune = Runes.Find(r.RuneId);
         int cost = r.RuneCost;
+        string hotkey = r.Key;
         string name = ShortTitle(t.Title);
         _next[key] = now + 1_000_000; // só volta quando este passo terminar
         _busy[t.Hwnd] = Task.Run(async () =>
@@ -270,6 +292,74 @@ public sealed class AutoEngine : IDisposable
                 }
                 using var shot = Native.CaptureClient(t.Hwnd);
                 if (shot == null) { _next[key] = Now() + 3000; return; } // minimizada: não dá para ler a mana
+                int? blanks = null; // blank runes contadas agora (quando a regra conta)
+                if (r.UsesBlankCombo)
+                {
+                    // blank + outra runa: faz blank até ter o mínimo, depois a outra runa até acabarem as blank runes
+                    if (CountBlankRunes(shot) is not { } have)
+                    {
+                        _next[key] = Now() + 60_000;
+                        PostOnce($"[{r.Name}] NÃO fez runa: faltou a imagem {Path.GetFileName(BlankImagePath)} na pasta imagens");
+                        return;
+                    }
+                    blanks = have;
+                    int min = r.ComboBlankMin;
+                    bool makingBlank = _blankPhase.GetValueOrDefault(key, true);
+                    if (makingBlank && have >= min)
+                    {
+                        makingBlank = false;
+                        Post($"{name}  [{r.Name}]  {have} blank runes na tela (mínimo {KeyRule.BlankAmountText(min)}): agora faz {rune.Name} até acabarem as blank runes");
+                        if (r.UsesStoreBlanks)
+                        {
+                            // terminou de fazer blank runes: guarda todas de uma vez antes de fazer a outra runa
+                            _blankPhase[key] = false;
+                            await StoreAllBlanksAsync(r, t, name);
+                            _next[key] = Now() + 500;
+                            return;
+                        }
+                    }
+                    else if (!makingBlank && have == 0)
+                    {
+                        makingBlank = true;
+                        Post($"{name}  [{r.Name}]  acabaram as blank runes: fazendo blank rune até ter {KeyRule.BlankAmountText(min)}");
+                    }
+                    _blankPhase[key] = makingBlank;
+                    if (makingBlank && Runes.Find(KeyRule.BlankId) is { } blank)
+                    {
+                        rune = blank;
+                        cost = blank.Mana;
+                        hotkey = r.BlankKey;
+                    }
+                }
+                else if (r.UsesBlankMin)
+                {
+                    // blank rune com quantidade mínima: conta as blank runes na tela; com o mínimo, não faz
+                    if (CountBlankRunes(shot) is not { } have)
+                    {
+                        _next[key] = Now() + 60_000;
+                        PostOnce($"[{r.Name}] NÃO fez runa: faltou a imagem {Path.GetFileName(BlankImagePath)} na pasta imagens");
+                        return;
+                    }
+                    blanks = have;
+                    bool enough = _blankEnough.GetValueOrDefault(key);
+                    if (have >= r.BlankMin)
+                    {
+                        if (!enough)
+                        {
+                            Post($"{name}  [{r.Name}]  {have} blank runes na tela (mínimo {KeyRule.BlankAmountText(r.BlankMin)}): parou de fazer");
+                            // terminou de fazer: agora guarda todas de uma vez
+                            if (r.UsesStoreBlanks) await StoreAllBlanksAsync(r, t, name);
+                        }
+                        _blankEnough[key] = true;
+                        _next[key] = Now() + 5000;
+                        return;
+                    }
+                    if (enough)
+                    {
+                        _blankEnough[key] = false;
+                        Post($"{name}  [{r.Name}]  só {have} blank runes na tela (mínimo {KeyRule.BlankAmountText(r.BlankMin)}): voltando a fazer");
+                    }
+                }
                 var mana = await ManaReader.ReadAsync(shot);
                 if (mana == null)
                 {
@@ -300,16 +390,29 @@ public sealed class AutoEngine : IDisposable
                 }
                 if (mana.Current < cost)
                 {
+                    // acabou a mana fazendo blank runes: guarda as que fez antes de esperar a mana encher
+                    if (r.UsesStoreBlanks && rune.Id == KeyRule.BlankId) await StoreAllBlanksAsync(r, t, name);
                     _charging[key] = true;
                     _next[key] = Now() + 2000;
                     Post($"{name}  [{r.Name}]  mana {mana.Current} / {mana.Max} abaixo de {cost}: parou, esperando a mana encher");
                     return;
                 }
+                if (blanks is { } count)
+                {
+                    // a runa feita há pouco ainda não apareceu (ou sumiu) na mochila: espera a contagem mudar antes de
+                    // apertar de novo, senão faz runa sem blank rune (o jogo avisa e o Cebolão pode deslogar o char)
+                    if (_lastPress.TryGetValue(key, out var last) && last.Count == count && Now() - last.At < 1500)
+                    {
+                        _next[key] = Now() + 250;
+                        return;
+                    }
+                }
                 if (_runToken.IsCancellationRequested) return;
-                await PressAsync(t.Hwnd, r.Key);
+                await PressAsync(t.Hwnd, hotkey);
+                if (blanks is { } c) _lastPress[key] = (c, Now());
                 int delay = RandomDelay(r);
                 _next[key] = Now() + delay;
-                Post($"{HotkeyWriter.Label(r.Key)} ({r.SpellNoun} {rune.Name}, mana {mana.Current} / {mana.Max}) → {name}  [{r.Name}]  próx. em {KeyRule.Sec(delay)} s");
+                Post($"{HotkeyWriter.Label(hotkey)} ({r.SpellNoun} {rune.Name}, mana {mana.Current} / {mana.Max}) → {name}  [{r.Name}]  próx. em {KeyRule.Sec(delay)} s");
             }
             catch (Exception ex)
             {
@@ -318,6 +421,117 @@ public sealed class AutoEngine : IDisposable
             }
         });
     }
+
+    /// <summary>
+    /// Depois de terminar de fazer as blank runes (chegou no mínimo ou acabou a mana): arrasta TODAS as blank runes
+    /// soltas (fora das backpacks só de blank runes) para a backpack que está sendo enchida, uma depois da outra.
+    /// A cada uma: tira dois prints até a mochila parar de mudar, escolhe uma blank solta e o primeiro lugar livre, arrasta
+    /// e confere que a backpack ganhou a runa. Só troca de backpack quando essa encher; sem nenhuma para guardar,
+    /// desliga a regra.
+    /// </summary>
+    async Task StoreAllBlanksAsync(KeyRule r, Target t, string name)
+    {
+        var key = (r.Id, t.Hwnd);
+        var finder = ImageFinder.Load(BlankImagePath);
+        if (finder == null) return;
+        async Task<bool> Wait(int lo, int hi)
+        {
+            try { await Task.Delay(_rng.Next(lo, hi), _runToken); return true; } catch (OperationCanceledException) { return false; }
+        }
+        Bitmap? Shot() => Native.CaptureClient(t.Hwnd);
+        const int Full = BackpackFinder.Cols * BackpackFinder.Rows;
+
+        int moved = 0, fails = 0, misses = 0;
+        bool announced = false;
+        for (int step = 0; step < 300 && fails < 3; step++)
+        {
+            if (!await Wait(300, 450)) return;
+            List<Point> blanks;
+            using (var first = Shot())
+            {
+                if (first == null) return; // minimizada
+                blanks = finder.ItemCenters(first);
+            }
+            // espera a mochila parar de mudar: o próximo print tem que mostrar as blank runes nos mesmos lugares
+            if (!await Wait(150, 250)) return;
+            using var shot = Shot();
+            if (shot == null) return;
+            var again = finder.ItemCenters(shot);
+            if (again.Count != blanks.Count || !again.All(p => blanks.Any(q => ImageFinder.SameSlotAs(p, q)))) continue;
+
+            var stores = BackpackFinder.BlankBackpacks(shot, again);
+            var loose = again.Where(p => !stores.Any(b => BackpackFinder.Area(b.Origin).Contains(p)))
+                             .OrderBy(p => p.Y).ThenBy(p => p.X).ToList();
+            if (loose.Count == 0) break; // todas guardadas
+            if (!announced)
+            {
+                Post($"{name}  [{r.Name}]  terminou de fazer: guardando {loose.Count} blank rune{(loose.Count == 1 ? "" : "s")} na backpack");
+                announced = true;
+            }
+
+            // backpack de destino: a que já está sendo enchida, enquanto tiver lugar
+            Point? free = null;
+            if (_blankTarget.TryGetValue(key, out var target))
+            {
+                free = BackpackFinder.FreeSlot(shot, target);
+                if (free == null)
+                {
+                    int inside = again.Count(p => BackpackFinder.Area(target).Contains(p));
+                    if (inside < Full && ++misses < 3) continue; // print ruim: olha de novo
+                    _blankTarget.TryRemove(key, out _);
+                    Post($"{name}  [{r.Name}]  {(inside >= Full ? "a backpack das blank runes encheu" : "a backpack das blank runes sumiu")}: procurando outra vazia");
+                }
+            }
+            if (free == null)
+            {
+                if (BackpackFinder.FindFillable(shot, again) is not { } empty)
+                {
+                    // sem lugar para guardar: desliga a regra (senão as blank runes ficam se acumulando na mochila)
+                    r.Enabled = false;
+                    _next[key] = _clock.ElapsedMilliseconds + 1_000_000;
+                    string msg = $"{name}  [{r.Name}]  SEM BACKPACK VAZIA para arrastar as blank runes: regra desligada. Abra uma backpack vazia e ligue a regra de novo.";
+                    if (_ui != null) _ui.Post(_ => RuleDisabled?.Invoke(r, msg), null); else RuleDisabled?.Invoke(r, msg);
+                    return;
+                }
+                _blankTarget[key] = target = empty;
+                free = BackpackFinder.FreeSlot(shot, empty);
+                int already = again.Count(p => BackpackFinder.Area(empty).Contains(p));
+                Post($"{name}  [{r.Name}]  {(already == 0 ? "achou backpack vazia" : $"continuando a backpack com {already} blank runes")} em ({empty.X},{empty.Y}): vai guardar as blank runes nela até encher");
+                if (free == null) continue;
+            }
+            misses = 0;
+            var area = BackpackFinder.Area(target);
+            var from = loose.FirstOrDefault(p => !area.Contains(p));
+            if (from == default) break;
+
+            if (_runToken.IsCancellationRequested || !Native.IsMediviaWindow(t.Hwnd)) return; // trava: nunca mexe fora do Medivia
+            int insideBefore = again.Count(p => area.Contains(p));
+            Native.PostDrag(t.Hwnd, from, free.Value);
+
+            // confere: a backpack de destino tem que ganhar uma blank rune
+            bool ok = false;
+            for (int c = 0; c < 5 && !ok; c++)
+            {
+                if (!await Wait(200, 260)) return;
+                using var check = Shot();
+                if (check == null) return;
+                ok = finder.ItemCenters(check).Count(p => area.Contains(p)) > insideBefore;
+            }
+            if (ok) { moved++; fails = 0; }
+            else
+            {
+                fails++;
+                Post($"{name}  [{r.Name}]  ATENÇÃO: arrastou ({from.X},{from.Y}) mas a blank rune não apareceu na backpack");
+            }
+        }
+        if (moved > 0) Post($"{name}  [{r.Name}]  guardou {moved} blank rune{(moved == 1 ? "" : "s")} na backpack");
+    }
+
+    /// <summary>Imagem de uma blank rune no inventário, que vem com o programa.</summary>
+    public static string BlankImagePath => Path.Combine(AppContext.BaseDirectory, "imagens", "blank rune inventario.png");
+
+    /// <summary>Quantas blank runes aparecem na janela do jogo (as mochilas precisam estar abertas). null = sem a imagem.</summary>
+    public static int? CountBlankRunes(Bitmap shot) => ImageFinder.Load(BlankImagePath)?.CountItems(shot);
 
     /// <summary>
     /// Fazer food: aperta a hotkey de tempo em tempo (para se tiver food com mais de 10 na área).

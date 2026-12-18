@@ -131,9 +131,10 @@ public class MainForm : Form
                                    "se nenhuma aba tiver uma live da categoria Medivia Online no ar, abre uma sozinha\n" +
                                    "(numa janelinha minimizada, sem tirar o foco do jogo).\n" +
                                    "Precisa da extensão do Cebolão no Chrome: clique em \"Baixar extensão\".");
-        var dropsBtn = new Button { Text = "Baixar extensão", AutoSize = true, Margin = new Padding(3, 0, 3, 0) };
-        tips.SetToolTip(dropsBtn, "Salva a extensão do Chrome do Twitch Drops e mostra como instalar.");
-        dropsBtn.Click += (_, _) => InstallDropsExtension();
+        // fica embaixo do log, ao lado do Atualizar, e só aparece enquanto a extensão não estiver instalada
+        _dropsBtn = new Button { Text = "Baixar extensão", AutoSize = true, Margin = new Padding(6, 3, 3, 0), Visible = !_cfg.TwitchExtensionSeen };
+        tips.SetToolTip(_dropsBtn, "Salva a extensão do Chrome do Twitch Drops e mostra como instalar.");
+        _dropsBtn.Click += (_, _) => InstallDropsExtension();
         _drops.Enabled = _cfg.TwitchDrops;
         _chkDrops.CheckedChanged += (_, _) =>
         {
@@ -143,11 +144,15 @@ public class MainForm : Form
             AddLog(_chkDrops.Checked ? "Twitch Drops LIGADO: a extensão do Chrome confere a live a cada minuto." : "Twitch Drops desligado.");
             if (_chkDrops.Checked) CheckDrops(justEnabled: true);
         };
-        _drops.Seen += () => { if (!_cfg.TwitchExtensionSeen) { _cfg.TwitchExtensionSeen = true; _cfg.Save(); } };
+        _drops.Seen += () =>
+        {
+            if (!_cfg.TwitchExtensionSeen) { _cfg.TwitchExtensionSeen = true; _cfg.Save(); }
+            _dropsBtn.Visible = false; // a extensão falou com o Cebolão: está instalada
+        };
         _drops.Message += m => { if (_cfg.TwitchDrops) AddLog("Twitch Drops: " + m); };
         _dropsTimer.Tick += (_, _) => CheckDrops(false);
         _dropsTimer.Start();
-        opts.Controls.AddRange(new Control[] { _chkAlert, _chkLogout, _chkDrops, dropsBtn });
+        opts.Controls.AddRange(new Control[] { _chkAlert, _chkLogout, _chkDrops });
         var optsPanel = Section("Opções", opts);
         root.Controls.Add(optsPanel);
         // painel do tema Medivia: altura = a das opções (a linha da tabela é "AutoSize")
@@ -159,20 +164,35 @@ public class MainForm : Form
             ? new GamePanel("Auto cast") { Dock = DockStyle.Fill }
             : new GroupBox { Text = "Auto cast", Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6) };
         // 2 colunas: personagens à esquerda e a engrenagem no canto direito, na altura dos nomes
-        var autoTable = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4 };
+        var autoTable = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5 };
         autoTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         autoTable.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var rulesBtn = new IconButton(IconButton.Gear) { Anchor = AnchorStyles.Top | AnchorStyles.Right, Margin = new Padding(2, 0, 0, 0) };
+        var rulesBtn = new IconButton(IconButton.Gear) { Margin = new Padding(0, 1, 0, 1) };
         _iconTips.SetToolTip(rulesBtn, "Configurar o Auto cast (regras e tecla liga/desliga todos)");
         rulesBtn.Click += (_, _) => EditRules();
+        // embaixo da engrenagem: o livro abre o histórico de novidades de todas as versões
+        var historyBtn = new IconButton(IconButton.Book) { Margin = new Padding(0, 1, 0, 1) };
+        // lixeira: limpa o log (o mesmo tamanho dos outros, para os três ficarem alinhados)
+        var clearLog = new IconButton(IconButton.Trash) { Margin = new Padding(0, 1, 0, 1) };
+        _iconTips.SetToolTip(clearLog, "Limpar o log");
+        // os três ícones um embaixo do outro, no meio (na altura) da faixa dos personagens, no canto direito
+        var icons = new FlowLayoutPanel
+        {
+            FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Anchor = AnchorStyles.Right,
+            Margin = new Padding(2, 0, 0, 0), Padding = Padding.Empty,
+        };
+        icons.Controls.Add(rulesBtn);
+        icons.Controls.Add(historyBtn);
+        icons.Controls.Add(clearLog);
+        _iconTips.SetToolTip(historyBtn, "Novidades de todas as versões");
+        historyBtn.Click += (_, _) => Changelog.ShowAll(this);
+        autoTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         autoTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         autoTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         autoTable.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         autoTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var autoTop = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = Padding.Empty, Dock = DockStyle.Fill };
         _pauseHint = new Label { Text = "", AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(6, 8, 3, 3) };
-        var clearLog = new IconButton(IconButton.Trash, 24);
-        _iconTips.SetToolTip(clearLog, "Limpar o log");
         autoTop.Controls.Add(_pauseHint);
         // ligar/desligar a automação em cada personagem
         _charPanel = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 2) };
@@ -182,29 +202,38 @@ public class MainForm : Form
             Dock = DockStyle.Fill,
             Font = new Font("Consolas", 9f), SelectionMode = SelectionMode.MultiExtended,
         };
-        clearLog.Click += (_, _) => _autoLog.Items.Clear();
-        // embaixo do log: Atualizar à esquerda, lixeira à direita
-        var logBar = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+        clearLog.Click += (_, _) => { _logAll.Clear(); _autoLog.Items.Clear(); };
+        // em cima do log: "Ver no log:" Todos / cada personagem
+        _logFilter = new LogFilterBar { Dock = DockStyle.Fill };
+        _logFilter.Changed += RefillLog;
+        // embaixo do log: Atualizar (e Baixar extensão, quando falta a extensão)
+        var logBar = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 1, Margin = Padding.Empty };
         logBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        logBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        clearLog.Margin = new Padding(2, 3, 0, 0);
-        clearLog.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        _updateBtn.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-        logBar.Controls.Add(_updateBtn, 0, 0);
-        logBar.Controls.Add(clearLog, 1, 0);
+        var leftBtns = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty, Anchor = AnchorStyles.Top | AnchorStyles.Left };
+        leftBtns.Controls.Add(_updateBtn);
+        leftBtns.Controls.Add(_dropsBtn);
+        logBar.Controls.Add(leftBtns, 0, 0);
         // personagens (com a janela Health) em cima, engrenagem no canto; embaixo, o aviso da tecla liga/desliga (quando tiver)
         autoTable.Controls.Add(_charPanel, 0, 0);
-        autoTable.Controls.Add(rulesBtn, 1, 0);
+        autoTable.Controls.Add(icons, 1, 0);
         autoTable.Controls.Add(autoTop, 0, 1);
-        autoTable.Controls.Add(_autoLog, 0, 2);
-        autoTable.Controls.Add(logBar, 0, 3);
         autoTable.SetColumnSpan(autoTop, 2);
+        autoTable.Controls.Add(_logFilter, 0, 2);
+        autoTable.Controls.Add(_autoLog, 0, 3);
+        autoTable.Controls.Add(logBar, 0, 4);
+        autoTable.SetColumnSpan(_logFilter, 2);
         autoTable.SetColumnSpan(_autoLog, 2);
         autoTable.SetColumnSpan(logBar, 2);
         (auto is GamePanel autoPanel ? autoPanel.Body : auto).Controls.Add(autoTable);
         root.Controls.Add(auto);
         AddLog($"Automação desligada. Configure as teclas e marque o personagem que deve rodar (ou aperte {ToggleKeyName} para todos).");
         _engine.Log += AddLog;
+        _engine.RuleDisabled += (r, msg) =>
+        {
+            r.Enabled = false;
+            _cfg.Save(); // continua desligada se fechar o programa
+            AddLog(msg, fancy: true);
+        };
 
         _status = new Label { AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(3, 6, 3, 0) };
         // aviso de versão nova no rodapé (escondido até achar uma versão mais nova no GitHub); clicar atualiza
@@ -779,15 +808,44 @@ public class MainForm : Form
     void AddLog(string msg, bool fancy)
     {
         if (_autoLog.IsDisposed) return;
+        var line = $"{DateTime.Now:HH:mm:ss}  {msg}";
+        object item = fancy ? new LogBox.FancyLine(line) : line;
+        // guarda tudo (para trocar o filtro depois); na tela, só o que passa no filtro
+        _logAll.Add(item);
+        if (_logAll.Count > MaxLogKept) _logAll.RemoveRange(0, _logAll.Count - MaxLogKept);
+        if (!PassesFilter(item)) return;
         // só segue o final se a última linha já estava visível
         bool atEnd = _autoLog.AtEnd;
         _autoLog.BeginUpdate();
-        var line = $"{DateTime.Now:HH:mm:ss}  {msg}";
-        _autoLog.Items.Add(fancy ? new LogBox.FancyLine(line) : line);
+        _autoLog.Items.Add(item);
         while (_autoLog.Items.Count > MaxLogLines) _autoLog.Items.RemoveAt(0);
         if (atEnd) _autoLog.ScrollToEnd();
         _autoLog.EndUpdate();
     }
+
+    /// <summary>Todas as linhas do log (sem filtro), as mais novas no fim.</summary>
+    readonly List<object> _logAll = new();
+    const int MaxLogKept = 3000;
+    LogFilterBar _logFilter = null!;
+
+    /// <summary>Com um personagem escolhido no filtro, só as linhas que falam dele.</summary>
+    bool PassesFilter(object item) =>
+        _logFilter?.Selected is not { } name ||
+        (item.ToString() ?? "").Contains(name, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Monta o log de novo com o filtro escolhido (vai para o fim).</summary>
+    void RefillLog()
+    {
+        _autoLog.BeginUpdate();
+        _autoLog.Items.Clear();
+        foreach (var item in _logAll.Where(PassesFilter).TakeLast(MaxLogLines)) _autoLog.Items.Add(item);
+        _autoLog.ScrollToEnd();
+        _autoLog.EndUpdate();
+    }
+
+    /// <summary>Opções do filtro: cada personagem aberto (o escolhido continua, mesmo que o jogo tenha fechado).</summary>
+    void RefreshLogFilter(IEnumerable<string> titles) =>
+        _logFilter.SetNames(titles.Where(t => !AutoEngine.IsLoggedOut(t)).Select(AutoEngine.ShortTitle));
 
     // ---------------------------------------------------------------- Twitch Drops
     /// <summary>Com o Twitch Drops ligado: abre o Chrome se estiver fechado, ou avisa se a extensão não está respondendo.</summary>
@@ -815,6 +873,7 @@ public class MainForm : Form
         if (!justEnabled && DateTime.Now - _drops.LastSeen > TimeSpan.FromMinutes(3) && !_dropsWarned)
         {
             AddLog("Twitch Drops: a extensão do Chrome não respondeu. Instale pelo botão \"Baixar extensão\" (ou ligue ela em chrome://extensions).");
+            _dropsBtn.Visible = true; // pode ter sido removida do Chrome: o botão volta
             _dropsWarned = true;
         }
         else if (DateTime.Now - _drops.LastSeen < TimeSpan.FromMinutes(2)) _dropsWarned = false;
@@ -850,7 +909,7 @@ public class MainForm : Form
         _editingRules = true;
         _engine.SetRunning(false); // nada dispara enquanto as regras são editadas
         using (var f = new RulesForm(_cfg.Rules, _cfg.Regions, () => FindWindows().Select(w => new AutoEngine.Target(w.Hwnd, w.Title)).ToList(),
-                   () => ToggleKeyText, ChangeToggleKey))
+                   () => ToggleKeyName, ChangeToggleKey))
         {
             saved = f.ShowDialog(this) == DialogResult.OK;
             if (saved)
@@ -870,7 +929,6 @@ public class MainForm : Form
     Keys ToggleKey => Hotkey.Parse(_cfg.ToggleAllHotkey);
     string ToggleKeyName => Hotkey.Format(ToggleKey);
 
-    string ToggleKeyText => $"⌨ {ToggleKeyName} liga/desliga todos";
 
     protected override void OnHandleCreated(EventArgs e)
     {
@@ -960,6 +1018,7 @@ public class MainForm : Form
             _charPanel.Controls.Add(box);
         }
         _charPanel.ResumeLayout();
+        RefreshLogFilter(titles);
         ApplyActiveChars();
     }
     bool _suppressChar, _editingRules;
@@ -1026,6 +1085,8 @@ public class MainForm : Form
     }
 
     Button _updateBtn = null!;
+    /// <summary>"Baixar extensão" (Twitch Drops): só aparece enquanto a extensão não falou com o Cebolão.</summary>
+    Button _dropsBtn = null!;
     Label _updateNotice = null!;
 
     /// <summary>Vê no GitHub se tem versão nova e, se tiver, mostra o aviso no rodapé. Erros (sem internet) são ignorados.</summary>

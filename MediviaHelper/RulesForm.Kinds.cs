@@ -31,6 +31,11 @@ public partial class RulesForm
         public NumericUpDown Min = null!, Max = null!, Mana = null!;
         public Control Interval = null!;
         public CheckBox? Spear;
+        /// <summary>Só no painel de runas, e só aparece com a Blank Rune: quantidade mínima.</summary>
+        public ComboBox? BlankMin, BlankKey;
+        public IconButton? BlankHelpIcon;
+        public CheckBox? StoreBlanks;
+        public GradientLabel? BlankWarn;
         public Button Check = null!;
     }
     SpellUi _runeUi = null!, _ammoUi = null!, _sp = null!;
@@ -61,9 +66,11 @@ public partial class RulesForm
         public readonly TableLayoutPanel T;
         int _row;
         readonly Dictionary<Control, Label> _labels;
-        public Builder(Dictionary<Control, Label> labels)
+        readonly Dictionary<Control, Control> _hosts;
+        public Builder(Dictionary<Control, Label> labels, Dictionary<Control, Control> hosts)
         {
             _labels = labels;
+            _hosts = hosts;
             T = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Padding = new Padding(8, 4, 8, 8) };
             T.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
             T.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -77,6 +84,29 @@ public partial class RulesForm
             _row++;
         }
         public void Full(Control c) { T.Controls.Add(c, 0, _row); T.SetColumnSpan(c, 2); _row++; }
+        /// <summary>Linha com o ícone "?" à direita do campo (o texto aparece passando o mouse).</summary>
+        public IconButton Row(string label, Control c, string help)
+        {
+            var host = Help.With(c, help, out var icon);
+            Row(label, host);
+            _labels[c] = _labels[host];
+            _hosts[c] = host;
+            return icon;
+        }
+        /// <summary>Campo na largura toda, com o ícone "?" à direita.</summary>
+        public IconButton Full(Control c, string help)
+        {
+            var host = Help.With(c, help, out var icon);
+            Full(host);
+            _hosts[c] = host;
+            return icon;
+        }
+        /// <summary>Título de seção com o ícone "?" à direita.</summary>
+        public IconButton Section(string text, string help)
+        {
+            var l = new Label { AutoSize = true, MaximumSize = new Size(440, 0), Margin = new Padding(3, 10, 3, 4), Font = new Font("Segoe UI", 9f, FontStyle.Bold), Text = text };
+            return Full(l, help);
+        }
         /// <summary>Painel com barra de rolagem (só aparece se o conteúdo não couber).</summary>
         public Panel Done()
         {
@@ -123,49 +153,50 @@ public partial class RulesForm
 
     Panel BuildTimedPanel()
     {
-        var b = new Builder(_rowLabels);
-        b.Text("O Cebolão aperta a tecla sozinho, de tempo em tempo. A cada vez, espera um tempo sorteado entre o mínimo e o máximo.", top: 6);
+        var b = new Builder(_rowLabels, _rowHosts);
         _tKey = KeyCombo((r, k) => r.Key = k);
-        b.Row("Tecla:", _tKey);
+        _tKey.Margin = new Padding(3, 8, 3, 3);
+        b.Row("Tecla:", _tKey, "O Cebolão aperta esta tecla sozinho, de tempo em tempo.");
         b.Row("Apertar a cada:", Range(out _tMin, out _tMax, 0.05m, 3600, 2, 0.5m, "segundos",
-            (r, lo, hi) => { r.MinDelayMs = ToMs(lo); r.MaxDelayMs = ToMs(hi); }));
+            (r, lo, hi) => { r.MinDelayMs = ToMs(lo); r.MaxDelayMs = ToMs(hi); }),
+            "A cada vez, espera um tempo sorteado entre o mínimo e o máximo antes de apertar de novo.");
         return b.Done();
     }
 
     Panel BuildMakeFoodPanel()
     {
-        var b = new Builder(_rowLabels);
-        b.Text("O Cebolão aperta a hotkey de fazer food sozinho, de tempo em tempo. A cada vez, espera um tempo sorteado entre o mínimo e o máximo.", top: 6);
+        var b = new Builder(_rowLabels, _rowHosts);
         _mfKey = new ComboBox { Width = 120, DropDownStyle = ComboBoxStyle.DropDownList, MaxDropDownItems = 20 };
         _mfKey.Items.AddRange(HotkeyWriter.KeyChoices.Select(HotkeyWriter.Label).ToArray<object>());
         _mfKey.SelectedIndexChanged += (_, _) => { if (_mfKey.SelectedIndex >= 0) Edit(r => r.Key = HotkeyWriter.KeyChoices[_mfKey.SelectedIndex]); };
-        b.Row("Hotkey de fazer food:", _mfKey);
+        _mfKey.Margin = new Padding(3, 8, 3, 3);
+        b.Row("Hotkey de fazer food:", _mfKey,
+            "O Cebolão aperta a hotkey de fazer food sozinho, de tempo em tempo. A hotkey precisa ter o texto da magia de food " +
+            "no jogo (Ctrl+K), com \"Send automatically\" marcado.");
         b.Row("Apertar a cada:", Range(out _mfMin, out _mfMax, 0.5m, 3600, 1, 1, "segundos",
-            (r, lo, hi) => { r.MinDelayMs = ToMs(lo); r.MaxDelayMs = ToMs(hi); }));
-        b.Text("A hotkey precisa ter o texto da magia de food no jogo (Ctrl+K), com \"Send automatically\" marcado.");
+            (r, lo, hi) => { r.MinDelayMs = ToMs(lo); r.MaxDelayMs = ToMs(hi); }),
+            "A cada vez, espera um tempo sorteado entre o mínimo e o máximo antes de apertar de novo.");
 
-        b.Section("Parar se tiver food demais (opcional):");
-        b.Text("Ele procura as comidas destas imagens na área que você escolher e lê o número no canto de baixo de cada uma. " +
-               "Se alguma tiver mais de 10, para de fazer food até ficar com menos de 10. Sem imagens ou sem área, não confere.");
-        _makeFoodCtl = FoodImageRows(b);
-        b.Text("Ex.: a mochila onde a food cai. Quanto menor a área, mais rápido.");
+        b.Section("Parar se tiver food demais (opcional):",
+            "Ele procura as comidas destas imagens na área que você escolher e lê o número no canto de baixo de cada uma. " +
+            "Se alguma tiver mais de 10, para de fazer food até ficar com menos de 10. Sem imagens ou sem área, não confere.");
+        _makeFoodCtl = FoodImageRows(b, "Ex.: a mochila onde a food cai. Quanto menor a área, mais rápido.");
 
         _mfStack = new CheckBox { AutoSize = true, Margin = new Padding(3, 8, 3, 2), Text = "Stack food: juntar a food nova no montinho igual" };
         _mfStack.CheckedChanged += (_, _) => { Edit(r => r.StackFood = _mfStack.Checked); if (!_suppress) RefreshList(); };
-        b.Full(_mfStack);
-        b.Text("Procura na mesma área (com as mesmas imagens) montinhos separados da mesma comida e arrasta o menor até o maior, " +
-               "um por vez, até ficar um montinho só de cada comida. Quando o jogo pergunta a quantidade, confirma com Enter. " +
-               "Se arrastar e não juntar, para de empilhar e avisa no registro.");
+        b.Full(_mfStack,
+            "Procura na mesma área (com as mesmas imagens) montinhos separados da mesma comida e arrasta o menor até o maior, " +
+            "um por vez, até ficar um montinho só de cada comida. Quando o jogo pergunta a quantidade, confirma com OK. " +
+            "Se arrastar e não juntar, para de empilhar e avisa no log.");
         return b.Done();
     }
 
     Panel BuildPixelPanel()
     {
-        var b = new Builder(_rowLabels);
-        b.Text("Você escolhe um pixel na tela do jogo (ex.: um ponto da barra de vida). Quando a cor daquele pixel aparecer, ou sumir, o Cebolão faz a ação.", top: 6);
-        var pick = new Button { Text = "Escolher o pixel na tela do jogo...", AutoSize = true, Font = new Font("Segoe UI", 9f, FontStyle.Bold), Margin = new Padding(3, 3, 3, 8) };
+        var b = new Builder(_rowLabels, _rowHosts);
+        var pick = new Button { Text = "Escolher o pixel na tela do jogo...", AutoSize = true, Font = new Font("Segoe UI", 9f, FontStyle.Bold), Margin = new Padding(3, 8, 3, 8) };
         pick.Click += (_, _) => PickPixelSimple();
-        b.Full(pick);
+        b.Full(pick, "Você escolhe um pixel na tela do jogo (ex.: um ponto da barra de vida). Quando a cor daquele pixel aparecer, ou sumir, o Cebolão faz a ação.");
         var info = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         _pSwatch = new Panel { Size = new Size(28, 20), BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(3, 4, 6, 3) };
         _pInfo = new Label { AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
@@ -188,8 +219,7 @@ public partial class RulesForm
 
         _pTol = new NumericUpDown { Width = 75, Minimum = 0, Maximum = 255 };
         _pTol.ValueChanged += (_, _) => { Edit(r => r.Tolerance = (int)_pTol.Value); if (!_suppress) UpdateLive(); };
-        b.Row("Tolerância:", _pTol);
-        b.Text("Quanto a cor pode variar e ainda contar como a mesma (0 = idêntica). 25 é um bom começo.");
+        b.Row("Tolerância:", _pTol, "Quanto a cor pode variar e ainda contar como a mesma (0 = idêntica). 25 é um bom começo.");
 
         b.Row("Esperar entre ações:", Range(out _pMin, out _pMax, 0.05m, 3600, 2, 0.1m, "segundos",
             (r, lo, hi) => { r.MinDelayMs = ToMs(lo); r.MaxDelayMs = ToMs(hi); }));
@@ -205,12 +235,7 @@ public partial class RulesForm
         bool ammo = kind == RuleKind.Ammo;
         string noun = ammo ? "munição" : "runa";
         var u = ui = new SpellUi();
-        var b = new Builder(_rowLabels);
-        b.Text($"O Cebolão lê a mana na janela \"Health\" do jogo (a barrinha azul). Com mana para a {noun}, ele aperta a hotkey até a mana " +
-               $"ficar abaixo do que a {noun} gasta. Aí ele para e espera a mana encher toda antes de voltar.", top: 6);
-        b.Text("Só na primeira vez (em cada personagem, desde que o programa abriu), ele abre o Ctrl+K e confere o texto da hotkey. " +
-               "Se já estiver certo, só fecha a janela. Se estiver diferente, troca o texto, marca \"Send automatically\" e dá Ok. " +
-               "Se você já clicou em \"Conferir a hotkey no jogo agora\", ele não confere de novo.");
+        var b = new Builder(_rowLabels, _rowHosts);
         u.Key = new ComboBox { Width = 120, DropDownStyle = ComboBoxStyle.DropDownList, MaxDropDownItems = 20 };
         u.Key.Items.AddRange(HotkeyWriter.KeyChoices.Select(HotkeyWriter.Label).ToArray<object>());
         u.Key.SelectedIndexChanged += (_, _) =>
@@ -218,16 +243,28 @@ public partial class RulesForm
             if (u.Key.SelectedIndex >= 0) Edit(r => r.Key = HotkeyWriter.KeyChoices[u.Key.SelectedIndex]);
             if (!_suppress) { _note = ""; UpdateLive(); }
         };
-        b.Row(ammo ? "Hotkey da munição:" : "Hotkey das runas:", u.Key);
+        u.Key.Margin = new Padding(3, 8, 3, 3);
+        b.Row(ammo ? "Hotkey da munição:" : "Hotkey das runas:", u.Key,
+            "Só na primeira vez (em cada personagem, desde que o programa abriu), ele abre o Ctrl+K e confere o texto da hotkey. " +
+            "Se já estiver certo, só fecha a janela. Se estiver diferente, troca o texto, marca \"Send automatically\" e dá Ok. " +
+            "Se você já clicou em \"Conferir a hotkey no jogo agora\", ele não confere de novo.");
 
-        b.Section($"Qual {noun} fazer (marque uma):");
+        if (ammo) b.Section("Qual munição fazer:", "Marque uma munição.");
+        else b.Section("Qual runa fazer:", "Marque uma runa. A Blank Rune pode ir junto com outra runa: aí ele faz blank runes até ter o mínimo " +
+                                           "e depois a outra runa até acabarem as blank runes.");
         var flow = new FlowLayoutPanel { AutoSize = true, WrapContents = true, MaximumSize = new Size(440, 0), Margin = new Padding(0, 0, 0, 6) };
         foreach (var rune in Runes.ListFor(kind))
         {
             var tile = new RuneTile(rune);
             tile.Click += (_, _) =>
             {
-                Edit(r => { r.RuneId = rune.Id; r.RuneMana = rune.Mana; AutoRename(r); });
+                Edit(r => PickSpell(r, rune));
+                // o nome pode ter mudado (runas marcadas): mostra no campo Nome
+                if (!_suppress && Selected is { } sr && _name.Text != sr.Name)
+                {
+                    _suppress = true; _name.Text = sr.Name; _suppress = false;
+                }
+                if (!_suppress) ArrangeRules();
                 if (!_suppress) { ShowKind(Selected); _note = ""; UpdateLive(); }
             };
             u.Tiles.Add(tile);
@@ -245,49 +282,151 @@ public partial class RulesForm
             };
             b.Full(spear);
         }
+        else
+        {
+            var bm = u.BlankMin = new ComboBox { Width = 170, DropDownStyle = ComboBoxStyle.DropDownList, MaxDropDownItems = 20 };
+            bm.Items.AddRange(BlankChoices.Select(n => n == 0 ? "sem mínimo (faz sempre)" : KeyRule.BlankAmountText(n)).ToArray<object>());
+            bm.SelectedIndexChanged += (_, _) =>
+            {
+                if (bm.SelectedIndex >= 0) Edit(r => r.BlankMin = BlankChoices[bm.SelectedIndex]);
+                if (!_suppress) { RefreshList(); UpdateLive(); }
+            };
+            // aviso em vermelho animado: sem as backpacks abertas, ele não conta nem guarda as blank runes
+            u.BlankWarn = new GradientLabel("Deixe abertas no jogo as backpacks com as blank runes e uma backpack vazia para guardar as novas. " +
+                                            "Runa em backpack fechada não é contada.") { Margin = new Padding(3, 2, 3, 8) };
+            b.Full(u.BlankWarn);
+            u.BlankHelpIcon = b.Row("Mínimo de blank runes:", bm, BlankHelpAlone);
+            var bk = u.BlankKey = new ComboBox { Width = 120, DropDownStyle = ComboBoxStyle.DropDownList, MaxDropDownItems = 20 };
+            bk.Items.AddRange(HotkeyWriter.KeyChoices.Select(HotkeyWriter.Label).ToArray<object>());
+            bk.SelectedIndexChanged += (_, _) =>
+            {
+                if (bk.SelectedIndex >= 0) Edit(r => r.BlankKey = HotkeyWriter.KeyChoices[bk.SelectedIndex]);
+                if (!_suppress) { _note = ""; RefreshList(); UpdateLive(); }
+            };
+            b.Row("Hotkey da blank rune:", bk, "A blank rune feita junto com a outra runa usa esta hotkey (cada runa precisa da sua). Ela também é conferida no Ctrl+K.");
+            var store = u.StoreBlanks = new CheckBox { AutoSize = true, Margin = new Padding(3, 0, 3, 4), Text = "Guardar as blank runes feitas numa backpack vazia (até ela encher)" };
+            store.CheckedChanged += (_, _) => { Edit(r => r.StoreBlanks = store.Checked); if (!_suppress) { RefreshList(); UpdateLive(); } };
+            b.Full(store,
+                "Depois de fazer todas as blank runes (chegou no mínimo ou acabou a mana), ele arrasta todas, uma depois da outra, para uma " +
+                "backpack aberta no jogo que esteja vazia (qualquer cor), ou que " +
+                "já tenha só blank runes. Continua nessa backpack até encher; aí procura outra. Sem nenhuma backpack assim aberta, " +
+                "ele desliga a regra e avisa no log.");
+        }
 
         u.Words = new Label { AutoSize = true, Margin = new Padding(3, 6, 3, 6), Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
         b.Row("Texto da hotkey:", u.Words);
         u.Mana = new NumericUpDown { Width = 75, Minimum = 0, Maximum = 100000 };
         u.Mana.ValueChanged += (_, _) => { Edit(r => r.RuneMana = (int)u.Mana.Value); if (!_suppress) UpdateLive(); };
-        b.Row($"Mana por {noun}:", u.Mana);
+        b.Row($"Mana por {noun}:", u.Mana,
+            $"O Cebolão lê a mana na janela \"Health\" do jogo (a barrinha azul). Com mana para a {noun}, ele aperta a hotkey até a mana " +
+            $"ficar abaixo do que a {noun} gasta. Aí ele para e espera a mana encher toda antes de voltar.");
         u.Interval = Range(out u.Min, out u.Max, 0.1m, 3600, 1, 0.1m, "segundos",
             (r, lo, hi) => { r.MinDelayMs = ToMs(lo); r.MaxDelayMs = ToMs(hi); });
-        b.Row("Apertar a hotkey a cada:", u.Interval);
+        b.Row("Apertar a hotkey a cada:", u.Interval, "Depois de cada runa, espera um tempo sorteado entre o mínimo e o máximo antes da próxima.");
 
         u.Check = new Button { Text = "Conferir a hotkey no jogo agora", AutoSize = true, Margin = new Padding(3, 10, 3, 3) };
         u.Check.Click += async (_, _) => await CheckHotkeyNow();
-        b.Full(u.Check);
-        b.Text("A hotkey precisa já existir na lista do Ctrl+K (se não existir, crie uma vez no jogo com o botão Add). " +
-               "A janela do jogo não pode estar minimizada. Não mexa no jogo enquanto ele confere (leva uns segundos).", top: 4);
+        b.Full(u.Check,
+            "A hotkey precisa já existir na lista do Ctrl+K (se não existir, crie uma vez no jogo com o botão Add). " +
+            "A janela do jogo não pode estar minimizada. Não mexa no jogo enquanto ele confere (leva uns segundos).");
+        var once = new Button { Text = ammo ? "Fazer 1 munição agora (aperta a hotkey)" : "Fazer 1 runa agora (aperta a hotkey)", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+        once.Click += (_, _) => TestKey();
+        b.Full(once);
         return b.Done();
     }
 
+    const string BlankHelpAlone =
+        "Ele conta as blank runes que aparecem na janela do jogo. Se tiver menos que o mínimo, faz blank runes até chegar nele; " +
+        "com o mínimo ou mais, não faz. 1 BP = 20 runas. Deixe abertas no jogo as mochilas onde ficam as blank runes " +
+        "(runa em mochila fechada não é contada).";
+    const string BlankHelpCombo =
+        "Ele conta as blank runes que aparecem na janela do jogo. Faz blank runes (na hotkey da blank rune) até ter o mínimo; " +
+        "depois faz a outra runa até acabarem as blank runes, e começa de novo. 1 BP = 20 runas. Deixe abertas no jogo as " +
+        "mochilas onde ficam as blank runes (runa em mochila fechada não é contada).";
+
+    /// <summary>
+    /// Clique numa runa. A Blank Rune pode ficar marcada junto com uma outra runa: clicar nela liga/desliga a blank
+    /// (se tiver outra marcada); clicar na outra runa marcada (com a blank junto) deixa só a blank.
+    /// </summary>
+    void PickSpell(KeyRule r, RuneInfo rune)
+    {
+        if (r.Kind == RuleKind.Rune)
+        {
+            bool isBlank = rune.Id == KeyRule.BlankId, onlyBlank = r.RuneId == KeyRule.BlankId;
+            bool none = Runes.Find(r.RuneId) == null; // nenhuma marcada ainda: só marca a clicada
+            if (isBlank && !onlyBlank && !none)
+            {
+                // liga/desliga a blank junto com a runa marcada
+                r.BlankToo = !r.BlankToo;
+                if (r.BlankToo)
+                {
+                    if (r.BlankKey == r.Key) r.BlankKey = OtherKey(r.Key);
+                    if (r.BlankMin <= 0) r.BlankMin = KeyRule.BlankPerBp;
+                }
+                AutoRename(r);
+                return;
+            }
+            if (isBlank && onlyBlank) return; // só a blank marcada: continua marcada
+            if (none) { }
+            else if (onlyBlank)
+            {
+                // tinha só a blank: ela fica junto, com a hotkey que já tinha; a outra runa ganha outra hotkey
+                r.BlankToo = true;
+                r.BlankKey = r.Key;
+                r.Key = OtherKey(r.BlankKey);
+                if (r.BlankMin <= 0) r.BlankMin = KeyRule.BlankPerBp;
+            }
+            else if (r.UsesBlankCombo && r.RuneId == rune.Id)
+            {
+                // desmarcou a outra runa: fica só a blank, na hotkey dela
+                r.BlankToo = false;
+                r.Key = r.BlankKey;
+                rune = Runes.Find(KeyRule.BlankId)!;
+            }
+        }
+        r.RuneId = rune.Id;
+        r.RuneMana = rune.Mana;
+        AutoRename(r);
+    }
+
+    /// <summary>A hotkey seguinte na lista (para a blank e a outra runa não ficarem na mesma).</summary>
+    static string OtherKey(string key)
+    {
+        var keys = HotkeyWriter.KeyChoices;
+        int i = Array.FindIndex(keys, k => k.Equals(key, StringComparison.OrdinalIgnoreCase));
+        return keys[(i + 1) % keys.Length];
+    }
+
+    /// <summary>Opções de "Mínimo de blank runes", em runas: nenhum, 1 runa, 1 BP, 2 BP... 20 BP.</summary>
+    static readonly int[] BlankChoices = new[] { 0, 1 }.Concat(Enumerable.Range(1, 20).Select(n => n * KeyRule.BlankPerBp)).ToArray();
+
     Panel BuildFoodPanel()
     {
-        var b = new Builder(_rowLabels);
-        b.Text("O Cebolão procura a comida na área que você escolher e clica com o botão DIREITO em cima dela, de tempo em tempo, " +
-               "até aparecer \"You are full.\" ou a comida sumir da área. Depois espera um tempo sorteado e volta a tentar.", top: 6);
-
-        _eatFoodCtl = FoodImageRows(b);
-        b.Text("Ex.: a mochila onde fica a comida. Quanto menor a área, mais rápido.");
+        var b = new Builder(_rowLabels, _rowHosts);
+        _eatFoodCtl = FoodImageRows(b, "Ex.: a mochila onde fica a comida. Quanto menor a área, mais rápido.",
+            "O Cebolão procura a comida destas imagens na área que você escolher e clica com o botão DIREITO em cima dela, de tempo em tempo, " +
+            "até aparecer \"You are full.\" ou a comida sumir da área. Depois espera um tempo sorteado e volta a tentar.");
 
         b.Row("Clicar a cada:", Range(out _fMin, out _fMax, 0.1m, 600, 1, 0.5m, "segundos",
-            (r, lo, hi) => { r.MinDelayMs = ToMs(lo); r.MaxDelayMs = ToMs(hi); }));
+            (r, lo, hi) => { r.MinDelayMs = ToMs(lo); r.MaxDelayMs = ToMs(hi); }),
+            "Entre um clique e outro, espera um tempo sorteado entre o mínimo e o máximo.");
         b.Row("Voltar a comer depois:", Range(out _fPauseMin, out _fPauseMax, 0.1m, 600, 1, 0.5m, "minutos",
-            (r, lo, hi) => { r.FoodPauseMinMs = (int)Math.Round(lo * 60000m); r.FoodPauseMaxMs = (int)Math.Round(hi * 60000m); }));
-        b.Text("Para de clicar quando \"You are full.\" aparece na tela (essa imagem já vem com o programa) ou quando nenhuma das comidas está na área.");
+            (r, lo, hi) => { r.FoodPauseMinMs = (int)Math.Round(lo * 60000m); r.FoodPauseMaxMs = (int)Math.Round(hi * 60000m); }),
+            "Para de clicar quando \"You are full.\" aparece na tela (essa imagem já vem com o programa) ou quando nenhuma das comidas está na área. " +
+            "Depois desse tempo sorteado, volta a tentar comer.");
         return b.Done();
     }
 
     /// <summary>Lista de imagens da comida (adicionar, recortar, remover) e a área onde procurar.</summary>
-    (ListBox, Button, Label) FoodImageRows(Builder b)
+    /// <param name="areaHelp">explicação da área (ícone "?" ao lado do botão).</param>
+    /// <param name="listHelp">explicação da lista de imagens (opcional).</param>
+    (ListBox, Button, Label) FoodImageRows(Builder b, string areaHelp, string? listHelp = null)
     {
         var list = new ListBox { Dock = DockStyle.Fill, Height = 130, IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 36 };
         var remove = new Button { Text = "Remover", AutoSize = true };
         list.DrawItem += DrawFoodItem;
         list.SelectedIndexChanged += (_, _) => { if (!_suppress) remove.Enabled = list.SelectedIndex >= 0; };
-        b.Row("Imagens da comida:", list);
+        if (listHelp != null) b.Row("Imagens da comida:", list, listHelp); else b.Row("Imagens da comida:", list);
         var btns = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = Padding.Empty, MaximumSize = new Size(300, 0) };
         var add = new Button { Text = "Adicionar imagem...", AutoSize = true };
         add.Click += (_, _) => AddFoodFiles();
@@ -302,6 +441,7 @@ public partial class RulesForm
         var area = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Theme.Muted };
         var areaRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         areaRow.Controls.Add(areaBtn);
+        areaRow.Controls.Add(Help.Icon(areaHelp));
         areaRow.Controls.Add(area);
         b.Row("Onde procurar:", areaRow);
         return (list, remove, area);
@@ -324,6 +464,7 @@ public partial class RulesForm
         _ammoPanel.Visible = kind == RuleKind.Ammo;
         _foodPanel.Visible = kind == RuleKind.Food;
         _makeFoodPanel.Visible = kind == RuleKind.MakeFood;
+        _footer.Visible = kind is not (RuleKind.Rune or RuleKind.Ammo); // nelas o botão fica embaixo do Conferir
         _host.ResumeLayout(true);
         _test.Text = kind switch
         {
@@ -365,7 +506,7 @@ public partial class RulesForm
                 case RuleKind.Ammo:
                     var u = _sp = kind == RuleKind.Ammo ? _ammoUi : _runeUi;
                     u.Key.SelectedIndex = Array.FindIndex(HotkeyWriter.KeyChoices, k => k.Equals(r.Key, StringComparison.OrdinalIgnoreCase));
-                    foreach (var t in u.Tiles) t.Checked = t.Rune.Id == r.RuneId;
+                    foreach (var t in u.Tiles) t.Checked = t.Rune.Id == r.RuneId || (r.UsesBlankCombo && t.Rune.Id == KeyRule.BlankId);
                     u.Words.Text = Runes.Find(r.RuneId) is { } rune ? $"\"{rune.Words}\"" : $"(escolha uma {r.SpellNoun})";
                     u.Mana.Value = Math.Clamp(r.RuneCost, 0, 100000);
                     SetRange(u.Min, u.Max, r.MinDelayMs / 1000m, r.MaxDelayMs / 1000m);
@@ -374,6 +515,32 @@ public partial class RulesForm
                         u.Spear.Checked = r.SpearEvery30Min;
                         ShowRow(u.Spear, r.RuneId == Runes.SpearId); // a opção só aparece com a ethereal spear
                         ShowRow(u.Interval, !r.UsesSpearTimer);
+                    }
+                    if (u.BlankMin != null && u.BlankHelpIcon != null)
+                    {
+                        // valor que não está na lista (config editada à mão): fica no mais próximo de cima
+                        // com outra runa junto não tem "sem mínimo" (vira 1 runa)
+                        int i = Array.FindIndex(BlankChoices, n => n >= (r.UsesBlankCombo ? r.ComboBlankMin : r.BlankMin));
+                        u.BlankMin.SelectedIndex = i < 0 ? BlankChoices.Length - 1 : i;
+                        bool combo = r.UsesBlankCombo, blank = combo || r.RuneId == KeyRule.BlankId; // só aparece com a Blank Rune
+                        ShowRow(u.BlankMin, blank);
+                        if (u.BlankWarn != null) u.BlankWarn.Visible = blank;
+                        Help.Set(u.BlankHelpIcon, combo ? BlankHelpCombo : BlankHelpAlone);
+                        if (u.StoreBlanks != null)
+                        {
+                            u.StoreBlanks.Checked = r.StoreBlanks;
+                            ShowRow(u.StoreBlanks, blank);
+                        }
+                        if (u.BlankKey != null)
+                        {
+                            u.BlankKey.SelectedIndex = Array.FindIndex(HotkeyWriter.KeyChoices, k => k.Equals(r.BlankKey, StringComparison.OrdinalIgnoreCase));
+                            ShowRow(u.BlankKey, combo);
+                        }
+                        if (combo && Runes.Find(KeyRule.BlankId) is { } b) u.Words.Text += $"   blank: \"{b.Words}\"";
+                        if (_rowLabels.TryGetValue(u.Key, out var keyLabel))
+                            keyLabel.Text = combo && Runes.Find(r.RuneId) is { } main ? $"Hotkey da {main.Name}:" : "Hotkey das runas:";
+                        if (_rowLabels.TryGetValue(u.Mana, out var manaLabel))
+                            manaLabel.Text = combo && Runes.Find(r.RuneId) is { } main2 ? $"Mana por {main2.Name}:" : "Mana por runa:";
                     }
                     break;
                 case RuleKind.Food:
@@ -413,9 +580,10 @@ public partial class RulesForm
                 break;
             case RuleKind.Rune:
                 r.Trigger = TriggerKind.Always; r.Action = ActionKind.Key;
-                r.Key = "F5"; r.RuneId = "uh"; r.RuneMana = Runes.Find("uh")!.Mana;
+                // nenhuma runa marcada: a pessoa escolhe (o nome acompanha a escolhida)
+                r.Key = "F5"; r.RuneId = ""; r.RuneMana = 0;
+                r.Name = "Runa";
                 r.MinDelayMs = 100; r.MaxDelayMs = 500;
-                AutoRename(r, force: true);
                 break;
             case RuleKind.Ammo:
                 r.Trigger = TriggerKind.Always; r.Action = ActionKind.Key;
@@ -452,11 +620,19 @@ public partial class RulesForm
     }
 
     /// <summary>Regra de runa/munição com o nome automático ("Runa UH", "Munição Bolt"): acompanha a escolhida.</summary>
+    /// <summary>
+    /// Nome com as runas marcadas ("Runa SD", "Runa Blank Rune + SD"). Só troca se o nome ainda for um desses
+    /// automáticos (se a pessoa escreveu um nome dela, fica o dela).
+    /// </summary>
     static void AutoRename(KeyRule r, bool force = false)
     {
         string prefix = r.Kind == RuleKind.Ammo ? "Munição " : "Runa ";
-        bool auto = force || r.Name.StartsWith(prefix) && Runes.ListFor(r.Kind).Any(x => r.Name == prefix + x.Name);
-        if (auto && Runes.Find(r.RuneId) is { } rune) r.Name = prefix + rune.Name;
+        var list = Runes.ListFor(r.Kind);
+        var blank = Runes.Find(KeyRule.BlankId);
+        bool auto = force || r.Name == prefix.Trim() || r.Name == "Runas" ||
+                    list.Any(x => r.Name == prefix + x.Name || blank != null && r.Name == prefix + blank.Name + " + " + x.Name);
+        if (!auto || Runes.Find(r.RuneId) is not { } rune) return;
+        r.Name = r.UsesBlankCombo && blank != null ? prefix + blank.Name + " + " + rune.Name : prefix + rune.Name;
     }
 
     // ---------------------------------------------------------------- pixel
@@ -494,17 +670,30 @@ public partial class RulesForm
         if (t == null) { MessageBox.Show(this, "Nenhuma janela do jogo encontrada.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
         var check = _sp.Check;
         check.Enabled = false;
-        _note = $"Conferindo a hotkey {HotkeyWriter.Label(r.Key)} em \"{ShortTitle(t.Title)}\"... não mexa no jogo.";
-        UpdateLive();
         try
         {
-            var res = await Task.Run(() => HotkeyWriter.EnsureAsync(t.Hwnd, r.Key, rune.Words));
-            if (res.Ok) HotkeyWriter.MarkDone(t.Title, r.Key, rune.Words); // a automação não precisa conferir de novo
-            _note = (res.Ok ? "OK: " : "PROBLEMA: ") + res.Message + ".";
+            // com blank rune junto são duas hotkeys: confere as duas, uma depois da outra
+            var notes = new List<string>();
+            bool ok = true;
+            foreach (var (hk, words) in r.SpellHotkeys)
+            {
+                _note = $"Conferindo a hotkey {HotkeyWriter.Label(hk)} em \"{ShortTitle(t.Title)}\"... não mexa no jogo.";
+                UpdateLive();
+                var res = await Task.Run(() => HotkeyWriter.EnsureAsync(t.Hwnd, hk, words));
+                if (res.Ok) HotkeyWriter.MarkDone(t.Title, hk, words); // a automação não precisa conferir de novo
+                ok &= res.Ok;
+                notes.Add(res.Message);
+            }
+            _note = (ok ? "OK: " : "PROBLEMA: ") + string.Join(". ", notes) + ".";
         }
         catch (Exception ex) { _note = "PROBLEMA: " + ex.Message; }
         finally { if (!IsDisposed) check.Enabled = true; }
-        if (!IsDisposed) UpdateLive();
+        if (IsDisposed) return;
+        UpdateLive();
+        // o texto "Agora:" não aparece mais: mostra o resultado numa janelinha
+        bool good = _note.StartsWith("OK");
+        MessageBox.Show(this, _note.Length > 0 ? _note : "Pronto.", "Conferir a hotkey", MessageBoxButtons.OK,
+            good ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
     }
 
     // ---------------------------------------------------------------- comida
@@ -680,6 +869,21 @@ public partial class RulesForm
         finally { _manaBusy = false; }
     }
 
+    /// <summary>Blank rune com mínimo: quantas tem na tela agora (para o "Agora"). Começa com quebra de linha.</summary>
+    string BlankLive(KeyRule r)
+    {
+        if (!r.UsesBlankMin && !r.UsesBlankCombo) return "";
+        int min = r.UsesBlankCombo ? r.ComboBlankMin : r.BlankMin;
+        var t = TargetFor(r);
+        using var shot = t == null ? null : Native.CaptureClient(t.Hwnd);
+        if (t == null || shot == null) return "";
+        if (AutoEngine.CountBlankRunes(shot) is not { } have) return $"\nFaltou a imagem {Path.GetFileName(AutoEngine.BlankImagePath)} na pasta imagens.";
+        string what = r.UsesBlankCombo
+            ? (have == 0 ? "faz blank runes" : have >= min ? $"faz {Runes.Find(r.RuneId)?.Name}" : "faz blank runes (ou a outra runa, se já estava gastando as blank)")
+            : have >= min ? "NÃO faz agora" : "faz blank runes";
+        return $"\n[{ShortTitle(t.Title)}] {have} blank runes na tela (mínimo {KeyRule.BlankAmountText(min)}) → {what}";
+    }
+
     /// <summary>Fazer food: o que tem na área da food agora (para o "Agora").</summary>
     string StackLive(KeyRule r)
     {
@@ -721,8 +925,10 @@ public partial class RulesForm
                 _live.Text = rune == null ? $"Escolha uma {noun}." :
                     r.RuneCost <= 0 ? $"Preencha \"Mana por {noun}\" (quanto de mana a {rune.Name} gasta).{note}" :
                     $"Hotkey {HotkeyWriter.Label(r.Key)} → \"{rune.Words}\", {r.RuneCost} de mana por {noun}" +
-                    (r.UsesSpearTimer ? ", uma a cada 30 minutos" : "") + $".\n{_manaLive}{note}";
-                if (_note.StartsWith("PROBLEMA") || r.RuneCost <= 0) _live.ForeColor = Theme.Bad;
+                    (r.UsesSpearTimer ? ", uma a cada 30 minutos" : "") +
+                    (r.UsesBlankCombo ? $"; blank rune na hotkey {HotkeyWriter.Label(r.BlankKey)}" : "") + $".\n{_manaLive}{BlankLive(r)}" +
+                    (r.UsesBlankCombo && r.BlankKey.Equals(r.Key, StringComparison.OrdinalIgnoreCase) ? "\nPROBLEMA: a blank rune e a outra runa estão na mesma hotkey." : "") + note;
+                if (_note.StartsWith("PROBLEMA") || r.RuneCost <= 0 || _live.Text.Contains("PROBLEMA")) _live.ForeColor = Theme.Bad;
                 else if (_note.StartsWith("OK")) _live.ForeColor = Theme.Good;
                 break;
             case RuleKind.Food:
@@ -752,7 +958,18 @@ internal sealed class RuneTile : Control
     bool _checked, _hover;
 
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    public bool Checked { get => _checked; set { if (_checked != value) { _checked = value; Invalidate(); } } }
+    public bool Checked
+    {
+        get => _checked;
+        set
+        {
+            if (_checked == value) return;
+            _checked = value;
+            // marcada: brilho passando em looping (só a marcada fica escutando o relógio)
+            if (value) LightSweep.Tick += Invalidate; else LightSweep.Tick -= Invalidate;
+            Invalidate();
+        }
+    }
 
     public RuneTile(RuneInfo rune)
     {
@@ -775,6 +992,7 @@ internal sealed class RuneTile : Control
     protected override void Dispose(bool disposing)
     {
         if (disposing && Rune.Image is { } img && ImageAnimator.CanAnimate(img)) ImageAnimator.StopAnimate(img, OnFrame);
+        if (disposing && _checked) { _checked = false; LightSweep.Tick -= Invalidate; }
         base.Dispose(disposing);
     }
 
@@ -810,6 +1028,7 @@ internal sealed class RuneTile : Control
         TextRenderer.DrawText(g, Rune.Words, Font, new Rectangle(x, 4 + lh, Width - x - 4, lh), Theme.Muted, tf);
         TextRenderer.DrawText(g, Rune.Mana > 0 ? $"{Rune.Mana} de mana" : "mana: preencher", Font, new Rectangle(x, 4 + 2 * lh, Width - x - 4, lh),
             Rune.Mana > 0 ? (Theme.IsMedivia ? Theme.MOrange : Color.FromArgb(40, 70, 200)) : Theme.Bad, tf);
+        if (_checked) LightSweep.Draw(g, new Rectangle(2, 2, Width - 4, Height - 4));
     }
 }
 

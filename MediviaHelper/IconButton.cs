@@ -6,7 +6,7 @@ namespace MediviaHelper;
 /// </summary>
 internal sealed class IconButton : Control
 {
-    public const string Gear = "\uE713", Trash = "\uE74D";
+    public const string Gear = "\uE713", Trash = "\uE74D", Book = "\uE736", Keyboard = "\uE765";
 
     readonly string _glyph;
     bool _hover, _down;

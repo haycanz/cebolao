@@ -93,6 +93,62 @@ public class KeyRule
     /// <summary>Tipo Munição: com a ethereal spear, faz só uma a cada 30 minutos.</summary>
     public bool SpearEvery30Min { get; set; }
 
+    /// <summary>Tipo Runa com Blank Rune: quantas blank runes precisa ter na tela (1 runa = 1, 1 BP = 20).
+    /// Com essa quantidade ou mais, não faz; com menos, faz até chegar nela. 0 = faz sempre (enquanto tiver mana).</summary>
+    public int BlankMin { get; set; }
+
+    /// <summary>Id da Blank Rune em <see cref="Runes"/>.</summary>
+    public const string BlankId = "blank";
+
+    /// <summary>Uma BP cheia de blank runes.</summary>
+    public const int BlankPerBp = 20;
+
+    /// <summary>Regra de Blank Rune (só ela) com quantidade mínima escolhida.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool UsesBlankMin => Kind == RuleKind.Rune && RuneId == BlankId && BlankMin > 0;
+
+    /// <summary>Tipo Runa: além da runa <see cref="RuneId"/>, faz também blank runes (na hotkey <see cref="BlankKey"/>).
+    /// Faz blank até ter o mínimo, depois a outra runa até acabarem as blank runes, e começa de novo.</summary>
+    public bool BlankToo { get; set; }
+    /// <summary>Hotkey da blank rune quando ela é feita junto com outra runa.</summary>
+    public string BlankKey { get; set; } = "F6";
+
+    /// <summary>Depois de fazer uma blank rune, arrasta ela para uma backpack vazia (e continua nela até encher).</summary>
+    public bool StoreBlanks { get; set; } = true;
+
+    /// <summary>Faz blank runes (só ela ou junto com outra runa) e guarda numa backpack vazia.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool UsesStoreBlanks => Kind == RuleKind.Rune && StoreBlanks && (RuneId == BlankId || UsesBlankCombo);
+
+    /// <summary>Regra de runa com só a Blank Rune marcada: vem antes das outras regras do personagem.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsBlankOnly => Kind == RuleKind.Rune && RuneId == BlankId;
+
+    /// <summary>Blank rune + outra runa marcadas.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool UsesBlankCombo => Kind == RuleKind.Rune && BlankToo && RuneId != BlankId;
+
+    /// <summary>Mínimo de blank runes com outra runa junto (pelo menos 1: sem mínimo não teria quando trocar).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int ComboBlankMin => Math.Max(1, BlankMin);
+
+    /// <summary>As hotkeys que a regra usa e o texto de cada uma (para conferir no Ctrl+K).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public List<(string Key, string Words)> SpellHotkeys
+    {
+        get
+        {
+            var list = new List<(string, string)>();
+            if (Runes.Find(RuneId) is { } main) list.Add((Key, main.Words));
+            if (UsesBlankCombo && Runes.Find(BlankId) is { } blank) list.Add((BlankKey, blank.Words));
+            return list;
+        }
+    }
+
+    /// <summary>"1 runa", "1 BP (20 runas)", "3 BP (60 runas)"...</summary>
+    public static string BlankAmountText(int n) =>
+        n <= 0 ? "sem mínimo" : n < BlankPerBp ? (n == 1 ? "1 runa" : $"{n} runas") : $"{n / BlankPerBp} BP ({n} runas)";
+
     /// <summary>Regra de runa ou de munição (as duas funcionam do mesmo jeito).</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsSpell => Kind is RuleKind.Rune or RuleKind.Ammo;
@@ -302,7 +358,10 @@ public class KeyRule
                        (CanStackFood ? ", empilha a food nova" : "");
             case RuleKind.Rune:
                 var rune = Runes.Find(RuneId);
-                return $"{off}{Name}: runa {rune?.Name ?? "?"} na hotkey {Key} (\"{rune?.Words ?? "?"}\", {RuneCost} de mana), {every} enquanto tiver mana";
+                return $"{off}{Name}: runa {rune?.Name ?? "?"} na hotkey {Key} (\"{rune?.Words ?? "?"}\", {RuneCost} de mana), {every} enquanto tiver mana" +
+                       (UsesBlankMin ? $", até ter {BlankAmountText(BlankMin)}" : "") +
+                       (UsesBlankCombo ? $" + blank rune na hotkey {BlankKey} (até ter {BlankAmountText(ComboBlankMin)}, depois gasta todas)" : "") +
+                       (UsesStoreBlanks ? ", guarda as blank runes numa backpack vazia" : "");
             case RuleKind.Ammo:
                 var ammo = Runes.Find(RuneId);
                 return $"{off}{Name}: munição {ammo?.Name ?? "?"} na hotkey {Key} (\"{ammo?.Words ?? "?"}\", {RuneCost} de mana), " +
@@ -396,5 +455,43 @@ public class AppConfig
         var l = FindLayout(title, regionId);
         if (l == null) { l = new ReplicaLayout { WindowTitle = title, RegionId = regionId }; Layouts.Add(l); }
         l.X = bounds.X; l.Y = bounds.Y; l.W = bounds.Width; l.H = bounds.Height;
+    }
+}
+
+/// <summary>
+/// Ordem fixa das regras de um personagem (a de cima tem prioridade):
+/// - fazer só Blank Rune vem antes de todas as outras (e assim antes da outra runa);
+/// - Fazer food vem antes do Comer food.
+/// </summary>
+public static class RuleOrder
+{
+    /// <summary>Arruma a lista no lugar. <paramref name="sameChar"/>: as duas regras são do mesmo personagem. Devolve true se mudou.</summary>
+    public static bool Arrange(List<KeyRule> rules, Func<KeyRule, KeyRule, bool> sameChar)
+    {
+        bool moved = false;
+        foreach (var r in rules.Where(x => x.IsBlankOnly).ToList())
+        {
+            // fica logo antes da primeira outra regra do mesmo personagem (junto das regras dele)
+            int i = rules.IndexOf(r);
+            int first = rules.FindIndex(x => !x.IsBlankOnly && sameChar(x, r));
+            if (first < 0) continue;
+            // já está antes dela, só com outras regras de blank do mesmo personagem no meio: fica
+            if (i < first && rules.Skip(i + 1).Take(first - i - 1).All(x => x.IsBlankOnly && sameChar(x, r))) continue;
+            int dest = first < i ? first : first - 1;
+            rules.RemoveAt(i);
+            rules.Insert(dest, r);
+            moved = true;
+        }
+        foreach (var m in rules.Where(x => x.Kind == RuleKind.MakeFood).ToList())
+        {
+            // Comer food do mesmo personagem acima do Fazer food: o Fazer food sobe para logo antes dele
+            int i = rules.IndexOf(m);
+            int eat = rules.FindIndex(x => x.Kind == RuleKind.Food && sameChar(x, m));
+            if (eat < 0 || eat > i) continue;
+            rules.RemoveAt(i);
+            rules.Insert(eat, m);
+            moved = true;
+        }
+        return moved;
     }
 }

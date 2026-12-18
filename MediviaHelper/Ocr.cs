@@ -18,6 +18,12 @@ internal static class Ocr
 
     static OcrEngine? _engine;
 
+    /// <summary>
+    /// O leitor do Windows faz uma leitura por vez ("another RecognizeAsync operation is already running"): com dois
+    /// personagens (ou a janela de regras lendo a mana junto), as leituras esperam a vez nesta fila.
+    /// </summary>
+    static readonly SemaphoreSlim Turn = new(1, 1);
+
     static OcrEngine? Engine => _engine ??=
         OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("en-US"))
         ?? OcrEngine.TryCreateFromUserProfileLanguages();
@@ -61,7 +67,10 @@ internal static class Ocr
             }
 
         using var sb = SoftwareBitmap.CreateCopyFromBuffer(bytes.AsBuffer(), BitmapPixelFormat.Bgra8, big.Width, big.Height, BitmapAlphaMode.Premultiplied);
-        var res = await engine.RecognizeAsync(sb);
+        OcrResult res;
+        await Turn.WaitAsync();
+        try { res = await engine.RecognizeAsync(sb); }
+        finally { Turn.Release(); }
         foreach (var l in res.Lines)
         {
             if (l.Words.Count == 0) continue;

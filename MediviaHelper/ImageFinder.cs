@@ -233,6 +233,24 @@ public sealed class ImageFinder
         }
     }
 
+    /// <summary>
+    /// Quantos itens desta imagem aparecem no print (cada quadradinho da mochila conta 1, mesmo que a imagem bata
+    /// em dois pontos vizinhos do mesmo item). Para itens que não empilham, como a blank rune.
+    /// </summary>
+    public int CountItems(Bitmap shot, Rectangle? area = null) => ItemCenters(shot, area).Count;
+
+    /// <summary>O centro do desenho de cada item desta imagem no print (um por quadradinho da mochila).</summary>
+    public List<Point> ItemCenters(Bitmap shot, Rectangle? area = null)
+    {
+        var seen = new List<Point>();
+        foreach (var p in FindAll(shot, area))
+            if (!seen.Any(s => Math.Abs(s.X - p.X) < SameSlot && Math.Abs(s.Y - p.Y) < SameSlot)) seen.Add(p);
+        return seen.Select(p => new Point(p.X + KeyCenter.X, p.Y + KeyCenter.Y)).ToList();
+    }
+
+    /// <summary>Dois pontos estão no mesmo quadradinho da mochila?</summary>
+    public static bool SameSlotAs(Point a, Point b) => Math.Abs(a.X - b.X) < SameSlot && Math.Abs(a.Y - b.Y) < SameSlot;
+
     /// <summary>Como <see cref="FindAny"/>, para comida: devolve a primeira imagem achada e o centro do desenho (ver <see cref="FindCenters"/>).</summary>
     public static (string? Path, Point Center, List<string> Bad) FindAnyItem(IEnumerable<string> paths, Bitmap shot, Rectangle area)
     {
@@ -247,7 +265,7 @@ public sealed class ImageFinder
     }
 
     /// <summary>Os pixels do print (ARGB) e a largura de uma linha.</summary>
-    static (int[] Px, int Stride) Pixels(Bitmap shot)
+    internal static (int[] Px, int Stride) Pixels(Bitmap shot)
     {
         var full = new Rectangle(0, 0, shot.Width, shot.Height);
         var data = shot.LockBits(full, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);

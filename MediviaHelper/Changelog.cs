@@ -11,6 +11,16 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 8, 6), new Item[]
+        {
+            new("Mínimo de blank runes", "na regra de fazer runas, com a Blank Rune marcada, agora dá para escolher a quantidade mínima: 1 runa, 1 BP (20 runas), 2 BP, 3 BP... O Cebolão conta as blank runes que aparecem na janela do jogo e só faz quando tiver menos que o mínimo, até chegar nele. Deixe abertas as mochilas das blank runes."),
+            new("Blank Rune junto com outra runa", "dá para marcar a Blank Rune e mais uma runa na mesma regra (cada uma na sua hotkey). O Cebolão faz blank runes até ter o mínimo, depois faz a outra runa até acabarem as blank runes, confere de novo e repete o ciclo."),
+            new("Guardar blank runes na backpack", "depois de fazer todas as blank runes (chegou no mínimo ou acabou a mana), o Cebolão arrasta todas de uma vez para uma backpack aberta que esteja vazia (de qualquer cor) e continua nela até encher; aí passa para outra vazia. Se já tiver uma backpack começada só com blank runes, ele continua nela. Sem nenhuma backpack vazia aberta, ele desliga a regra e avisa no log. Dá para desligar essa opção na regra."),
+            new("Ordem das regras", "em cada personagem, a regra que faz só Blank Rune é sempre a primeira (antes da outra runa e do resto), e o Fazer food vem sempre antes do Comer food. A lista se arruma sozinha."),
+            new("Erro ao ler a mana", "não aparece mais o erro \"another RecognizeAsync operation is already running\" quando dois personagens leem a mana ao mesmo tempo."),
+            new("Histórico de novidades", "o ícone de livro, embaixo da engrenagem, mostra as novidades de todas as versões."),
+            new("Log por personagem", "em cima do log, em \"Ver no log\", clique num personagem para ver só as linhas dele (ou em Todos para ver tudo)."),
+        }),
         new(new Version(1, 8, 5), new Item[]
         {
             new("Blank Rune", "nova runa na lista para fazer runas: Blank Rune (\"encreo min\", 20 de mana)."),
@@ -133,20 +143,28 @@ internal static class Changelog
         using var f = new ChangelogForm(news);
         f.ShowDialog(owner);
     }
+
+    /// <summary>Histórico: as novidades de todas as versões (botão do livro na janela principal).</summary>
+    public static void ShowAll(IWin32Window owner)
+    {
+        using var f = new ChangelogForm(Entries.Where(e => e.Version <= Updater.Current).ToList(), "Histórico de versões do Cebolão");
+        f.ShowDialog(owner);
+    }
 }
 
 internal class ChangelogForm : Form
 {
-    public ChangelogForm(List<Changelog.Entry> entries)
+    /// <param name="caption">título da janela (novidades depois de atualizar, ou o histórico de todas as versões).</param>
+    public ChangelogForm(List<Changelog.Entry> entries, string caption = "Novidades do Cebolão")
     {
-        Text = "Novidades do Cebolão";
+        Text = caption;
         if (AppIcon.Value != null) Icon = AppIcon.Value;
         Font = new Font("Segoe UI", 9.5f);
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = MaximizeBox = false;
         ShowInTaskbar = false;
         ClientSize = new Size(560, 420);
-        MinimumSize = new Size(360, 200);
+        MinimumSize = new Size(300, 120);
 
         var back = Theme.IsMedivia ? Theme.MInput : Theme.Dark ? Color.FromArgb(32, 32, 32) : SystemColors.Window;
         var box = new RichTextBox
@@ -189,23 +207,45 @@ internal class ChangelogForm : Form
         box.Select(0, 0);
         }
 
-        // altura conforme o texto: pouco texto = janela baixa; muito texto = até 75% da tela, com barra de rolagem
+        // largura do texto mais comprido sem quebrar a linha (a janela não precisa ser mais larga que isso)
+        int TextWidth()
+        {
+            var flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+            int w = 0;
+            foreach (var e in entries)
+            {
+                w = Math.Max(w, TextRenderer.MeasureText($"Versão {Updater.Text(e.Version)}", title, Size.Empty, flags).Width);
+                foreach (var item in e.Items)
+                    w = Math.Max(w, TextRenderer.MeasureText("•  " + item.Title + ": ", bold, Size.Empty, flags).Width +
+                                    TextRenderer.MeasureText(item.Text, Font, Size.Empty, flags).Width);
+            }
+            return w + 24; // folga: a caixa de texto mede um pouco diferente
+        }
+
+        // tamanho conforme o texto: pouco texto = janela estreita e baixa (sem sobrar espaço); muito texto = até 560
+        // de largura e até 75% da tela de altura, com barra de rolagem
         void FitHeight()
         {
             var screen = Screen.FromControl(Owner ?? this).WorkingArea;
             int max = screen.Height * 3 / 4, min = MinimumSize.Height - (Height - ClientSize.Height);
+            int maxW = (int)Math.Round(560 * DeviceDpi / 96.0), minW = MinimumSize.Width - (Width - ClientSize.Width);
+            int chrome = ClientSize.Width - box.Width; // margens em volta do texto
+            ClientSize = new Size(Math.Clamp(TextWidth() + chrome, minW, maxW), ClientSize.Height);
             int Needed()
             {
                 PerformLayout();
                 int last = Math.Max(0, box.TextLength - 1);
-                return box.GetPositionFromCharIndex(last).Y + small.Height + 6 + ClientSize.Height - box.Height; // + margens e barra do OK
+                return box.GetPositionFromCharIndex(last).Y + ClientSize.Height - box.Height; // + margens e barra do OK
             }
+            // sem barra de rolagem: mede o texto todo
+            box.ScrollBars = RichTextBoxScrollBars.None;
             int need = Needed();
-            if (need <= max)
+            if (need > max)
             {
-                // cabe tudo: sem barra de rolagem (o texto fica um pouco mais largo, então mede de novo)
-                box.ScrollBars = RichTextBoxScrollBars.None;
-                need = Needed();
+                // não cabe: barra de rolagem, e a janela um pouco mais larga para a barra não roubar espaço do texto
+                box.ScrollBars = RichTextBoxScrollBars.Vertical;
+                ClientSize = new Size(ClientSize.Width + SystemInformation.VerticalScrollBarWidth, ClientSize.Height);
+                need = max;
             }
             ClientSize = new Size(ClientSize.Width, Math.Clamp(need, min, max));
             // centraliza de novo em cima do programa (a altura mudou)

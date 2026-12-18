@@ -34,11 +34,15 @@ public partial class RulesForm : Form
     readonly ListBox _colors;
     readonly Button _addCurrent, _addFromShot, _removeColor;
     readonly Label _live;
+    /// <summary>Rodapé com o botão de testar (nas runas/munição o botão fica dentro do painel, embaixo do Conferir).</summary>
+    TableLayoutPanel _footer = null!;
     readonly Button _pick;
     readonly Control[] _colorControls;
     readonly System.Windows.Forms.Timer _liveTimer = new() { Interval = 400 };
     bool _suppress;
     readonly Dictionary<Control, Label> _rowLabels = new();
+    /// <summary>Campo que está junto com um ícone "?": o conjunto (esconder o campo esconde o conjunto todo).</summary>
+    readonly Dictionary<Control, Control> _rowHosts = new();
     readonly TableLayoutPanel _side;
     readonly FlowLayoutPanel _areaRow, _searchRow, _colorBtns, _reqBtns, _reqAreaRow, _blockBtns, _blockAreaRow;
 
@@ -63,6 +67,8 @@ public partial class RulesForm : Form
     public RulesForm(IEnumerable<KeyRule> rules, IReadOnlyList<RegionDef> regions, Func<List<AutoEngine.Target>> findWindows,
                      Func<string> toggleKeyText, Action<IWin32Window> changeToggleKey)
     {
+        // regra de só blank rune fora do lugar (ex.: versão anterior jogou ela para o topo de tudo): volta para junto do personagem dela
+        Load += (_, _) => ArrangeRules();
         Rules = rules.Select(r => r.Clone()).ToList();
         _regions = regions;
         _findWindows = findWindows;
@@ -87,6 +93,9 @@ public partial class RulesForm : Form
         });
         _list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 24 };
         _list.DrawItem += DrawRuleItem;
+        // regra selecionada: brilho passando em looping
+        LightSweep.Tick += SweepSelected;
+        FormClosed += (_, _) => LightSweep.Tick -= SweepSelected;
         _list.SelectedIndexChanged += (_, _) => { if (!_suppress) ShowRule(Selected); };
         left.Controls.Add(_list);
         var listBtns = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
@@ -98,6 +107,23 @@ public partial class RulesForm : Form
         B("▲", () => MoveRule(-1));
         B("▼", () => MoveRule(1));
         left.Controls.Add(listBtns);
+
+        // tecla que liga/desliga a automação em todos os chars: ícone de teclado + a tecla (clique para trocar;
+        // vale na hora, não depende do Salvar)
+        var keyRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Left, Margin = new Padding(0), Cursor = Cursors.Hand };
+        var keyIcon = new IconButton(IconButton.Keyboard, 24) { Margin = new Padding(0, 0, 4, 0) };
+        var keyText = new Label { AutoSize = true, Margin = new Padding(0, 4, 0, 0), Cursor = Cursors.Hand, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+        var keyHint = new Label { AutoSize = true, Margin = new Padding(4, 4, 0, 0), Cursor = Cursors.Hand, ForeColor = Theme.Muted, Text = "liga/desliga todos" };
+        void ShowKey() => keyText.Text = toggleKeyText();
+        void ChangeKey() { changeToggleKey(this); ShowKey(); }
+        ShowKey();
+        var tips = new ToolTip();
+        foreach (Control c in new Control[] { keyRow, keyIcon, keyText, keyHint })
+        {
+            c.Click += (_, _) => ChangeKey();
+            tips.SetToolTip(c, "Tecla que liga/desliga a automação em todos os personagens. Clique para trocar.");
+        }
+        keyRow.Controls.AddRange(new Control[] { keyIcon, keyText, keyHint });
 
         // ----- direita: edição -----
         // cabeçalho (vale para todos os tipos): tipo, nome, ativa, personagem
@@ -140,7 +166,12 @@ public partial class RulesForm : Form
         HRow("", _enabled);
 
         _window = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
-        _window.SelectedIndexChanged += (_, _) => { Edit(r => r.WindowTitle = _window.SelectedIndex <= 0 ? "" : (string)_window.SelectedItem!); UpdateReadFrom(); };
+        _window.SelectedIndexChanged += (_, _) =>
+        {
+            Edit(r => r.WindowTitle = _window.SelectedIndex <= 0 ? "" : (string)_window.SelectedItem!);
+            UpdateReadFrom();
+            if (!_suppress) ArrangeRules(); // trocou de personagem: arruma a ordem dentro do personagem novo
+        };
         HRow("Personagem:", _window);
 
         // de qual janela ler a cor / testar quando a regra vale para todos os personagens
@@ -202,12 +233,10 @@ public partial class RulesForm : Form
         _min.ValueChanged += (_, _) => { if (_max.Value < _min.Value) _max.Value = _min.Value; Edit(r => r.MinDelayMs = ToMs(_min.Value)); };
         _max.ValueChanged += (_, _) => { if (_min.Value > _max.Value) _min.Value = _max.Value; Edit(r => r.MaxDelayMs = ToMs(_max.Value)); };
         Row("Intervalo mín. (s):", _min);
-        Row("Intervalo máx. (s):", _max);
-        Full(new Label
-        {
-            AutoSize = true, MaximumSize = new Size(370, 0), ForeColor = Theme.Muted, Margin = new Padding(3, 0, 3, 10),
-            Text = "Depois de cada ação, espera um tempo sorteado entre o mínimo e o máximo (em segundos) antes de poder repetir.",
-        });
+        var maxHost = Help.With(_max, "Depois de cada ação, espera um tempo sorteado entre o mínimo e o máximo (em segundos) antes de poder repetir.", out _);
+        Row("Intervalo máx. (s):", maxHost);
+        _rowLabels[_max] = _rowLabels[maxHost];
+        _rowHosts[_max] = maxHost;
 
         _where = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
         _where.Items.AddRange(new object[] { "Em um pixel", "Em uma área (procurar a cor)" });
@@ -371,13 +400,10 @@ public partial class RulesForm : Form
         _test = new Button { Text = "Testar ação agora (envia 1 vez)", AutoSize = true, Margin = new Padding(3, 8, 3, 3) };
         _test.Click += (_, _) => TestKey();
 
-        // rodapé do painel da direita (vale para todos os tipos): o que acontece agora + testar
-        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(8, 4, 8, 4), ColumnCount = 2 };
-        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 60));
-        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        footer.Controls.Add(new Label { Text = "Agora:", AutoSize = true, Margin = new Padding(3, 8, 3, 0), Font = new Font("Segoe UI", 9f, FontStyle.Bold) }, 0, 0);
-        footer.Controls.Add(liveRow, 1, 0);
-        footer.Controls.Add(_test, 1, 1);
+        // rodapé do painel da direita: só o botão de testar (o texto "Agora:" saiu; _live continua sendo
+        // atualizado por dentro, mas não aparece)
+        var footer = _footer = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(8, 4, 8, 4), ColumnCount = 1 };
+        footer.Controls.Add(_test, 0, 0);
 
         // tipos simples: cada um com só as opções dele
         _timedPanel = BuildTimedPanel();
@@ -398,19 +424,21 @@ public partial class RulesForm : Form
         right.Controls.Add(footer, 0, 2);
 
         // Salvar/Cancelar numa barra fixa no rodapé (sempre visível, mesmo se o painel rolar)
-        var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Bottom, Padding = new Padding(8, 6, 8, 8) };
+        // liga/desliga todos fica sempre no canto de baixo à esquerda; Salvar/Cancelar à direita
+        var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 2, RowCount = 1, Padding = new Padding(16, 6, 8, 8) };
+        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Right, Margin = Padding.Empty };
+        bottom.Controls.Add(keyRow, 0, 0);
+        bottom.Controls.Add(buttons, 1, 0);
         var cancel = new Button { Text = "Cancelar", DialogResult = DialogResult.Cancel, AutoSize = true };
         var ok = new Button { Text = "Salvar", DialogResult = DialogResult.OK, AutoSize = true, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
         buttons.Controls.Add(cancel); buttons.Controls.Add(ok);
-        // tecla que liga/desliga a automação em todos os chars (vale na hora, não depende do Salvar)
-        var toggleKey = new Button { Text = toggleKeyText(), AutoSize = true, Margin = new Padding(3, 3, 24, 3) };
-        toggleKey.Click += (_, _) => { changeToggleKey(this); toggleKey.Text = toggleKeyText(); };
-        buttons.Controls.Add(toggleKey);
         CancelButton = cancel;
 
         Controls.Add(left);
         Controls.Add(right);
-        Controls.Add(buttons);
+        Controls.Add(bottom);
         // aviso: enquanto esta janela está aberta a automação não roda, e nada vale até salvar
         Controls.Add(new Label
         {
@@ -623,6 +651,7 @@ public partial class RulesForm : Form
     {
         c.Visible = visible;
         if (_rowLabels.TryGetValue(c, out var l)) l.Visible = visible;
+        if (_rowHosts.TryGetValue(c, out var h)) h.Visible = visible;
     }
 
     /// <summary>Só mostra as opções que valem para o que está escolhido (ex.: modo pixel esconde a área de busca).</summary>
@@ -848,6 +877,7 @@ public partial class RulesForm : Form
         Rules.Add(r);
         RefreshList();
         ShowRule(r);
+        ArrangeRules();
         _name.Focus(); _name.SelectAll();
     }
 
@@ -860,6 +890,7 @@ public partial class RulesForm : Form
         Rules.Insert(Rules.IndexOf(Selected) + 1, r);
         RefreshList();
         ShowRule(r);
+        ArrangeRules();
     }
 
     void RemoveRule()
@@ -871,6 +902,18 @@ public partial class RulesForm : Form
         ShowRule(Rules.Count == 0 ? null : Rules[Math.Min(i, Rules.Count - 1)]);
     }
 
+    /// <summary>
+    /// Ordem fixa dentro de cada personagem (ver <see cref="RuleOrder"/>): só blank rune primeiro, Fazer food antes do
+    /// Comer food. Não passa na frente das regras dos outros personagens.
+    /// </summary>
+    void ArrangeRules()
+    {
+        if (!RuleOrder.Arrange(Rules, (a, b) => a.WindowTitle == b.WindowTitle)) return;
+        var sel = Selected;
+        RefreshList();
+        ShowRule(sel);
+    }
+
     void MoveRule(int dir)
     {
         if (Selected == null) return;
@@ -880,6 +923,7 @@ public partial class RulesForm : Form
         Rules.RemoveAt(i);
         Rules.Insert(j, r);
         RefreshList();
+        ArrangeRules(); // a ordem fixa continua valendo (é a ordem que a automação usa)
         ShowRule(r);
     }
 
@@ -996,7 +1040,8 @@ public partial class RulesForm : Form
             flags | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 
         bool sel = (e.State & DrawItemState.Selected) != 0;
-        var text = r.ToString();
+        // só o nome da regra (os detalhes ficam no painel da direita); desligada fica apagada
+        var text = r.Name;
         var textColor = !r.Enabled && !sel ? Theme.Muted : Theme.ItemText(e);
         var at = new Point(chip.Right + 8, b.Y + (b.Height - _list.Font.Height) / 2);
         TextRenderer.DrawText(g, text, _list.Font, at, textColor, TextFormatFlags.NoPrefix);
@@ -1004,6 +1049,19 @@ public partial class RulesForm : Form
         int w = at.X - b.X + TextRenderer.MeasureText(g, text, _list.Font).Width + 6;
         if (w > _list.HorizontalExtent) _list.HorizontalExtent = w;
         e.DrawFocusRectangle();
+        if (sel) LightSweep.Draw(g, b);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool InvalidateRect(IntPtr hWnd, ref Native.RECT rect, bool erase);
+
+    /// <summary>Repinta só a regra selecionada (sem apagar o fundo antes: não pisca).</summary>
+    void SweepSelected()
+    {
+        if (!_list.IsHandleCreated || _list.SelectedIndex < 0) return;
+        var r = _list.GetItemRectangle(_list.SelectedIndex);
+        var rc = new Native.RECT(r.Left, r.Top, r.Right, r.Bottom);
+        InvalidateRect(_list.Handle, ref rc, false);
     }
 
     // ---------------------------------------------------------------- lista de cores
