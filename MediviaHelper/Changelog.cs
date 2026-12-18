@@ -11,6 +11,10 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 8, 13), new Item[]
+        {
+            new("Puxar spear para a mão", "na regra de fazer munição, com a Ethereal Spear marcada, marque \"Puxar spear para a mão\". Quando o lugar da mão estiver vazio no jogo, o Cebolão arrasta uma ethereal spear da mochila para a mão (logo depois de fazer a spear, e também a cada vez que a regra roda). Deixe aberta a mochila onde as spears aparecem."),
+        }),
         new(new Version(1, 8, 12), new Item[]
         {
             new("Sem backpack vazia: desliga só a Blank Rune", "com Blank Rune e outra runa (ex.: GFB) no mesmo personagem, quando não tem backpack vazia para guardar as blank runes, o Cebolão desliga só a Blank Rune (tira ela da regra, ou desliga a regra só de Blank Rune) e continua fazendo a GFB. Não tenta mais fazer blank rune depois; para voltar, abra uma backpack vazia e marque a Blank Rune de novo."),

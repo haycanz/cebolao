@@ -51,6 +51,8 @@ public sealed class AutoEngine : IDisposable
     readonly System.Collections.Concurrent.ConcurrentDictionary<IntPtr, (int Cap, long At)> _capRead = new();
     // empilhar food: desligado porque arrastou e não juntou (regra, janela)
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _stackOff = new();
+    /// <summary>Puxar spear para a mão: arrastou e a mão não encheu (não tenta mais neste personagem até religar).</summary>
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), int> _pullFails = new();
     // janela "Move Stackable Item" esquecida aberta: desde quando está na tela, e quando olhar de novo (por janela)
     readonly Dictionary<IntPtr, long> _dialogSince = new(), _dialogCheckAt = new();
     const int DialogCheckMs = 1000, DialogStuckMs = 1500;
@@ -130,6 +132,7 @@ public sealed class AutoEngine : IDisposable
         _lowCap.Clear();
         _capRead.Clear();
         _stackOff.Clear();
+        _pullFails.Clear();
         _dialogSince.Clear();
         _dialogCheckAt.Clear();
         _runToken = ct;
@@ -318,6 +321,7 @@ public sealed class AutoEngine : IDisposable
                 }
                 using var shot = Native.CaptureClient(t.Hwnd);
                 if (shot == null) { _next[key] = Now() + 3000; return; } // minimizada: não dá para ler a mana
+                if (r.UsesPullSpear) await PullSpearAsync(r, t, name, shot);
                 int? blanks = null; // blank runes contadas agora (quando a regra conta)
                 if (r.UsesBlankCombo)
                 {
@@ -469,6 +473,7 @@ public sealed class AutoEngine : IDisposable
                     await PressAsync(t.Hwnd, r.Key);
                     _next[key] = Now() + KeyRule.SpearTimerMs;
                     Post($"{HotkeyWriter.Label(r.Key)} ({rune.Name}, mana {mana.Current} / {mana.Max}) → {name}  [{r.Name}]  próxima em 30 min");
+                    if (r.UsesPullSpear) await PullNewSpearAsync(r, t, name);
                     return;
                 }
                 if (_charging.GetValueOrDefault(key))
@@ -499,6 +504,7 @@ public sealed class AutoEngine : IDisposable
                 if (_runToken.IsCancellationRequested) return;
                 await PressAsync(t.Hwnd, hotkey);
                 if (blanks is { } c) _lastPress[key] = (c, Now());
+                if (r.UsesPullSpear) await PullNewSpearAsync(r, t, name);
                 int delay = RandomDelay(r);
                 _next[key] = Now() + delay;
                 Post($"{HotkeyWriter.Label(hotkey)} ({r.SpellNoun} {rune.Name}, mana {mana.Current} / {mana.Max}) → {name}  [{r.Name}]  próx. em {KeyRule.Sec(delay)} s");
@@ -660,6 +666,65 @@ public sealed class AutoEngine : IDisposable
             }
         }
         if (moved > 0) Post($"{name}  [{r.Name}]  guardou {moved} blank rune{(moved == 1 ? "" : "s")} na backpack");
+    }
+
+    /// <summary>
+    /// Puxar spear para a mão: se o lugar da mão estiver vazio (imagens/mao_set.png) e tiver uma ethereal spear na
+    /// tela, arrasta a spear até a mão e confere que a mão encheu. Devolve true se a mão ficou com a spear.
+    /// </summary>
+    async Task<bool> PullSpearAsync(KeyRule r, Target t, string name, Bitmap shot)
+    {
+        var key = (r.Id, t.Hwnd);
+        if (_pullFails.GetValueOrDefault(key) >= 3) return false;
+        if (!SpearHand.HasHandImage)
+        {
+            PostOnce($"[{r.Name}] NÃO puxou a spear para a mão: faltou a imagem {Path.GetFileName(SpearHand.HandImagePath)} na pasta imagens");
+            return false;
+        }
+        if (SpearHand.EmptyHand(shot) is not { } hand) return false; // mão ocupada (ou o inventário não está na tela)
+        var spears = SpearHand.Spears(shot);
+        if (spears.Count == 0)
+        {
+            PostOnce($"{name}  [{r.Name}]  a mão está vazia, mas não achei nenhuma ethereal spear na tela (deixe a mochila aberta)");
+            return false;
+        }
+        var from = spears.OrderBy(p => p.Y).ThenBy(p => p.X).First();
+        if (_runToken.IsCancellationRequested || !Native.IsMediviaWindow(t.Hwnd)) return false; // trava: nunca mexe fora do Medivia
+        Native.PostDrag(t.Hwnd, from, hand);
+        // mais de uma spear junta: o jogo pergunta quantas (a janela já vem com tudo marcado)
+        if (WaitMoveDialog(t.Hwnd, tries: 2) is { } dialog) ClickMoveDialog(t.Hwnd, dialog, ok: true);
+        for (int c = 0; c < 5; c++)
+        {
+            try { await Task.Delay(250, _runToken); } catch (OperationCanceledException) { return false; }
+            using var check = Native.CaptureClient(t.Hwnd);
+            if (check == null) return false;
+            if (SpearHand.EmptyHand(check) == null)
+            {
+                _pullFails[key] = 0;
+                Post($"{name}  [{r.Name}]  puxou a ethereal spear para a mão");
+                return true;
+            }
+        }
+        int fails = _pullFails.AddOrUpdate(key, 1, (_, n) => n + 1);
+        Post(fails >= 3
+            ? $"{name}  [{r.Name}]  ATENÇÃO: arrastou a spear 3 vezes e a mão continuou vazia. Parou de puxar a spear neste personagem (volta quando religar a automação)."
+            : $"{name}  [{r.Name}]  ATENÇÃO: arrastou a spear de ({from.X},{from.Y}) mas a mão continuou vazia");
+        return false;
+    }
+
+    /// <summary>Depois de fazer a spear: espera ela aparecer na mochila e puxa para a mão (se a mão estiver vazia).</summary>
+    async Task PullNewSpearAsync(KeyRule r, Target t, string name)
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            try { await Task.Delay(_rng.Next(500, 700), _runToken); } catch (OperationCanceledException) { return; }
+            using var shot = Native.CaptureClient(t.Hwnd);
+            if (shot == null) return;
+            if (SpearHand.EmptyHand(shot) == null) return; // mão já ocupada: nada a fazer
+            if (SpearHand.Spears(shot).Count == 0) continue; // a spear ainda não apareceu
+            await PullSpearAsync(r, t, name, shot);
+            return;
+        }
     }
 
     /// <summary>

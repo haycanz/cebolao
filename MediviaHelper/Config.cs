@@ -92,6 +92,8 @@ public class KeyRule
     public int RuneMana { get; set; }
     /// <summary>Tipo Munição: com a ethereal spear, faz só uma a cada 30 minutos.</summary>
     public bool SpearEvery30Min { get; set; }
+    /// <summary>Tipo Munição: com a ethereal spear, arrasta a spear feita para a mão quando a mão estiver vazia.</summary>
+    public bool PullSpearToHand { get; set; }
 
     /// <summary>Tipo Runa com Blank Rune: quantas blank runes precisa ter na tela (1 runa = 1, 1 BP = 20).
     /// Com essa quantidade ou mais, não faz; com menos, faz até chegar nela. 0 = faz sempre (enquanto tiver mana).</summary>
@@ -158,6 +160,10 @@ public class KeyRule
     /// <summary>Munição ethereal spear com "uma a cada 30 minutos" marcado.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool UsesSpearTimer => Kind == RuleKind.Ammo && SpearEvery30Min && RuneId == Runes.SpearId;
+
+    /// <summary>Munição ethereal spear com "puxar spear para a mão" marcado.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool UsesPullSpear => Kind == RuleKind.Ammo && PullSpearToHand && RuneId == Runes.SpearId;
 
     /// <summary>Tempo entre uma ethereal spear e a próxima, com "uma a cada 30 minutos" marcado.</summary>
     public const int SpearTimerMs = 30 * 60_000;
@@ -373,7 +379,8 @@ public class KeyRule
             case RuleKind.Ammo:
                 var ammo = Runes.Find(RuneId);
                 return $"{off}{Name}: munição {ammo?.Name ?? "?"} na hotkey {Key} (\"{ammo?.Words ?? "?"}\", {RuneCost} de mana), " +
-                       (UsesSpearTimer ? "uma a cada 30 min" : $"{every} enquanto tiver mana");
+                       (UsesSpearTimer ? "uma a cada 30 min" : $"{every} enquanto tiver mana") +
+                       (UsesPullSpear ? ", puxa a spear para a mão" : "");
             case RuleKind.Food:
                 return $"{off}{Name}: comer ({(FoodImages.Count == 1 ? "1 imagem" : $"{FoodImages.Count} imagens")}) na área {FoodX},{FoodY} {FoodW}x{FoodH}, " +
                        $"clique {every}, volta em {Sec(FoodPauseMinMs)}-{Sec(FoodPauseMaxMs)} s";

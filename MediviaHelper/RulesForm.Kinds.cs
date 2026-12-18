@@ -34,6 +34,8 @@ public partial class RulesForm
         public Control? CapRow;
         public Control Interval = null!;
         public CheckBox? Spear;
+        /// <summary>Só no painel de munições, e só aparece com a ethereal spear: puxar a spear para a mão.</summary>
+        public CheckBox? PullSpear;
         /// <summary>Só no painel de runas, e só aparece com a Blank Rune: quantidade mínima.</summary>
         public ComboBox? BlankMin, BlankKey;
         public IconButton? BlankHelpIcon;
@@ -295,6 +297,15 @@ public partial class RulesForm
                 if (!_suppress) { ShowRow(u.Interval, !spear.Checked); RefreshList(); UpdateLive(); }
             };
             b.Full(spear);
+            var pull = u.PullSpear = new CheckBox { AutoSize = true, Margin = new Padding(3, 0, 3, 6), Text = "Puxar spear para a mão" };
+            pull.CheckedChanged += (_, _) =>
+            {
+                Edit(r => r.PullSpearToHand = pull.Checked);
+                if (!_suppress) { RefreshList(); UpdateLive(); }
+            };
+            b.Full(pull);
+            Help.Set(pull, "Quando o lugar da mão estiver vazio no jogo, o Cebolão arrasta uma ethereal spear da mochila para a mão. " +
+                           "Deixe aberta no jogo a mochila onde as spears aparecem.");
         }
         else
         {
@@ -594,6 +605,11 @@ public partial class RulesForm
                     {
                         u.Spear.Checked = r.SpearEvery30Min;
                         ShowRow(u.Spear, r.RuneId == Runes.SpearId); // a opção só aparece com a ethereal spear
+                        if (u.PullSpear != null)
+                        {
+                            u.PullSpear.Checked = r.PullSpearToHand;
+                            ShowRow(u.PullSpear, r.RuneId == Runes.SpearId);
+                        }
                         ShowRow(u.Interval, !r.UsesSpearTimer);
                     }
                     if (u.BlankMin != null && u.BlankHelpIcon != null)
