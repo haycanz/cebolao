@@ -59,6 +59,8 @@ public sealed class AutoEngine : IDisposable
     public event Action<string>? Log;
     /// <summary>Uma regra foi desligada pela automação (ex.: sem backpack vazia para as blank runes): (regra, mensagem de destaque).</summary>
     public event Action<KeyRule, string>? RuleDisabled;
+    /// <summary>Aviso de destaque no log, sem desligar nada.</summary>
+    public event Action<string>? Alert;
     public event Action<bool>? RunningChanged;
 
     public AutoEngine(AppConfig cfg, Func<List<Target>> findWindows)
@@ -337,7 +339,7 @@ public sealed class AutoEngine : IDisposable
                         {
                             // terminou de fazer blank runes: guarda todas de uma vez antes de fazer a outra runa
                             _blankPhase[key] = false;
-                            await StoreAllBlanksAsync(r, t, name);
+                            await StoreAllBlanksAsync(r, t, name, keepRule: true);
                             _next[key] = Now() + 500;
                             return;
                         }
@@ -379,7 +381,7 @@ public sealed class AutoEngine : IDisposable
                         {
                             Post($"{name}  [{r.Name}]  {have} blank runes na tela (mínimo {KeyRule.BlankAmountText(r.BlankMin)}): parou de fazer");
                             // terminou de fazer: agora guarda todas de uma vez
-                            if (r.UsesStoreBlanks) await StoreAllBlanksAsync(r, t, name);
+                            if (r.UsesStoreBlanks) await StoreAllBlanksAsync(r, t, name, keepRule: partner);
                         }
                         _blankEnough[key] = true;
                         _next[key] = Now() + 5000;
@@ -435,7 +437,7 @@ public sealed class AutoEngine : IDisposable
                         // a outra runa não fica esperando um mínimo que não vai chegar: gasta as blank runes que já tem
                         if (blanks > 0 && (r.UsesBlankCombo || partner))
                         {
-                            if (r.UsesStoreBlanks && !low) await StoreAllBlanksAsync(r, t, name);
+                            if (r.UsesStoreBlanks && !low) await StoreAllBlanksAsync(r, t, name, keepRule: true);
                             if (r.UsesBlankCombo) { _blankPhase[key] = false; _next[key] = Now() + 500; }
                             else _blankEnough[key] = true;
                         }
@@ -478,7 +480,7 @@ public sealed class AutoEngine : IDisposable
                 if (mana.Current < cost)
                 {
                     // acabou a mana fazendo blank runes: guarda as que fez antes de esperar a mana encher
-                    if (r.UsesStoreBlanks && rune.Id == KeyRule.BlankId) await StoreAllBlanksAsync(r, t, name);
+                    if (r.UsesStoreBlanks && rune.Id == KeyRule.BlankId) await StoreAllBlanksAsync(r, t, name, keepRule: r.UsesBlankCombo || partner);
                     _charging[key] = true;
                     _next[key] = Now() + 2000;
                     Post($"{name}  [{r.Name}]  mana {mana.Current} / {mana.Max} abaixo de {cost}: parou, esperando a mana encher");
@@ -515,8 +517,11 @@ public sealed class AutoEngine : IDisposable
     /// A cada uma: tira dois prints até a mochila parar de mudar, escolhe uma blank solta e o primeiro lugar livre, arrasta
     /// e confere que a backpack ganhou a runa. Só troca de backpack quando essa encher; sem nenhuma para guardar,
     /// desliga a regra.
+    /// <paramref name="keepRule"/>: tem outra runa gastando as blank runes (na mesma regra ou numa regra separada do
+    /// mesmo personagem). Aí, sem lugar para guardar, não desliga nada: para só as blank runes e passa a vez para a
+    /// outra runa, que gasta as blank runes que já tem (e assim esvazia backpacks para a próxima rodada).
     /// </summary>
-    async Task StoreAllBlanksAsync(KeyRule r, Target t, string name)
+    async Task StoreAllBlanksAsync(KeyRule r, Target t, string name, bool keepRule = false)
     {
         var key = (r.Id, t.Hwnd);
         var finder = ImageFinder.Load(BlankImagePath);
@@ -592,6 +597,15 @@ public sealed class AutoEngine : IDisposable
             {
                 var pick = stores.Where(b => b.Empty > 0).OrderByDescending(b => b.Blanks).ThenBy(b => b.Origin.Y).ThenBy(b => b.Origin.X)
                                  .Select(b => (Point?)b.Origin).FirstOrDefault();
+                if (pick == null && keepRule)
+                {
+                    // sem lugar para guardar, mas tem outra runa para gastar as blank runes: ela faz a vez dela
+                    string other = r.UsesBlankCombo ? Runes.Find(r.RuneId)?.Name ?? "a outra runa" : "a outra runa";
+                    if (r.UsesBlankCombo) _blankPhase[key] = false; else _blankEnough[key] = true;
+                    string alert = $"{name}  [{r.Name}]  SEM BACKPACK VAZIA para as blank runes: parou de fazer blank rune e agora faz {other} com as blank runes que já tem. Quando elas acabarem, tenta fazer blank rune de novo.";
+                    if (_ui != null) _ui.Post(_ => Alert?.Invoke(alert), null); else Alert?.Invoke(alert);
+                    return;
+                }
                 if (pick is not { } empty)
                 {
                     // sem lugar para guardar: desliga a regra (senão as blank runes ficam se acumulando na mochila)

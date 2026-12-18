@@ -11,6 +11,10 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 8, 11), new Item[]
+        {
+            new("Sem backpack vazia com Blank Rune + outra runa", "quando a regra faz Blank Rune junto com outra runa (ex.: GFB), ou quando a Blank Rune e a GFB estão em regras separadas no mesmo personagem, e não tem backpack vazia para guardar as blank runes, o Cebolão não desliga mais a regra: para só as blank runes e faz a GFB com as blank runes que já tem. Quando elas acabam, tenta fazer blank rune de novo (as backpacks esvaziadas pela GFB servem para guardar). Com só a Blank Rune, continua desligando a regra como antes."),
+        }),
         new(new Version(1, 8, 10), new Item[]
         {
             new("Blank Rune: parar com cap baixa", "na regra de fazer runas, com a Blank Rune marcada, escolha a capacity mínima (vem 2). O Cebolão lê a capacity na janela \"Health\" do jogo e não faz blank rune com a cap abaixo desse número; volta quando a cap subir. As outras runas (ex.: GFB) não conferem a cap. Coloque 0 para não conferir."),
