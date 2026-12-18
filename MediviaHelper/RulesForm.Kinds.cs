@@ -29,6 +29,9 @@ public partial class RulesForm
         public readonly List<RuneTile> Tiles = new();
         public Label Words = null!;
         public NumericUpDown Min = null!, Max = null!, Mana = null!;
+        /// <summary>Cap mínima: na munição sempre; nas runas só aparece com a Blank Rune.</summary>
+        public NumericUpDown? Cap;
+        public Control? CapRow;
         public Control Interval = null!;
         public CheckBox? Spear;
         /// <summary>Só no painel de runas, e só aparece com a Blank Rune: quantidade mínima.</summary>
@@ -352,6 +355,16 @@ public partial class RulesForm
         b.Row($"Mana por {noun}:", u.Mana,
             $"O Cebolão lê a mana na janela \"Health\" do jogo (a barrinha azul). Com mana para a {noun}, ele aperta a hotkey até a mana " +
             $"ficar abaixo do que a {noun} gasta. Aí ele para e espera a mana encher toda antes de voltar.");
+        {
+            var cap = u.Cap = new NumericUpDown { Width = 75, Minimum = 0, Maximum = 100000 };
+            cap.ValueChanged += (_, _) => Edit(r => r.RuneMinCap = (int)cap.Value);
+            var capRow = u.CapRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+            capRow.Controls.Add(cap);
+            capRow.Controls.Add(new Label { AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(4, 6, 0, 0), Text = "de cap (0 = não confere)" });
+            b.Row(ammo ? "Parar com menos de:" : "Blank: parar com menos de:", capRow,
+                $"O Cebolão lê a capacity na janela \"Health\" do jogo. Com a cap abaixo deste número, ele não faz {(ammo ? "munição" : "blank rune")} " +
+                "(para o personagem não ficar pesado demais) e volta quando a cap subir." + (ammo ? "" : " As outras runas não conferem a cap."));
+        }
         u.Interval = Range(out u.Min, out u.Max, 0.1m, 3600, 1, 0.1m, "segundos",
             (r, lo, hi) => { r.MinDelayMs = ToMs(lo); r.MaxDelayMs = ToMs(hi); });
         b.Row("Apertar a hotkey a cada:", u.Interval, "Depois de cada runa, espera um tempo sorteado entre o mínimo e o máximo antes da próxima.");
@@ -574,6 +587,7 @@ public partial class RulesForm
                     foreach (var t in u.Tiles) t.Checked = t.Rune.Id == r.RuneId || (r.UsesBlankCombo && t.Rune.Id == KeyRule.BlankId);
                     u.Words.Text = Runes.Find(r.RuneId) is { } rune ? $"\"{rune.Words}\"" : $"(escolha uma {r.SpellNoun})";
                     u.Mana.Value = Math.Clamp(r.RuneCost, 0, 100000);
+                    if (u.Cap != null) u.Cap.Value = Math.Clamp(r.RuneMinCap, 0, 100000);
                     SetRange(u.Min, u.Max, r.MinDelayMs / 1000m, r.MaxDelayMs / 1000m);
                     if (u.Spear != null)
                     {
@@ -589,6 +603,7 @@ public partial class RulesForm
                         u.BlankMin.SelectedIndex = i < 0 ? BlankChoices.Length - 1 : i;
                         bool combo = r.UsesBlankCombo, blank = combo || r.RuneId == KeyRule.BlankId; // só aparece com a Blank Rune
                         ShowRow(u.BlankMin, blank);
+                        if (u.CapRow != null) ShowRow(u.CapRow, blank); // cap mínima: só com a Blank Rune
                         if (u.BlankWarn != null) u.BlankWarn.Visible = blank;
                         Help.Set(u.BlankHelpIcon, combo ? BlankHelpCombo : BlankHelpAlone);
                         if (u.StoreBlanks != null)

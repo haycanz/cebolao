@@ -47,6 +47,8 @@ public sealed class AutoEngine : IDisposable
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _bigStack = new();
     // fazer food: parado porque a capacity está abaixo do mínimo da regra (regra, janela)
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _lowCap = new();
+    // última capacity lida em cada janela e quando (para não ler a cada runa)
+    readonly System.Collections.Concurrent.ConcurrentDictionary<IntPtr, (int Cap, long At)> _capRead = new();
     // empilhar food: desligado porque arrastou e não juntou (regra, janela)
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _stackOff = new();
     // janela "Move Stackable Item" esquecida aberta: desde quando está na tela, e quando olhar de novo (por janela)
@@ -124,6 +126,7 @@ public sealed class AutoEngine : IDisposable
         _blankTargetMiss.Clear();
         _bigStack.Clear();
         _lowCap.Clear();
+        _capRead.Clear();
         _stackOff.Clear();
         _dialogSince.Clear();
         _dialogCheckAt.Clear();
@@ -411,6 +414,39 @@ public sealed class AutoEngine : IDisposable
                         return;
                     }
                 }
+                if (r.RuneMinCap > 0 && (rune.Id == KeyRule.BlankId || r.Kind == RuleKind.Ammo))
+                {
+                    string what = r.Kind == RuleKind.Ammo ? "munição" : "blank rune";
+                    // só blank rune (sozinha ou a vez dela junto com outra runa) e munição: com a capacity baixa não faz (o personagem
+                    // ficaria pesado demais). Sem conseguir ler, também não faz.
+                    var cap = await ReadCapCachedAsync(t.Hwnd, shot);
+                    bool low = _lowCap.GetValueOrDefault(key);
+                    if (cap == null)
+                    {
+                        _next[key] = Now() + 10_000;
+                        PostOnce($"{name}  [{r.Name}]  NÃO fez {what}: não consegui ler a capacity. A janela \"Health\" precisa estar aberta no jogo.");
+                        return;
+                    }
+                    if (cap < r.RuneMinCap)
+                    {
+                        if (!low) Post($"{name}  [{r.Name}]  capacity {cap} abaixo de {r.RuneMinCap}: parou de fazer {what} até a capacity subir");
+                        _lowCap[key] = true;
+                        _next[key] = Now() + 10_000;
+                        // a outra runa não fica esperando um mínimo que não vai chegar: gasta as blank runes que já tem
+                        if (blanks > 0 && (r.UsesBlankCombo || partner))
+                        {
+                            if (r.UsesStoreBlanks && !low) await StoreAllBlanksAsync(r, t, name);
+                            if (r.UsesBlankCombo) { _blankPhase[key] = false; _next[key] = Now() + 500; }
+                            else _blankEnough[key] = true;
+                        }
+                        return;
+                    }
+                    if (low)
+                    {
+                        _lowCap[key] = false;
+                        Post($"{name}  [{r.Name}]  capacity {cap} (mínimo {r.RuneMinCap}): voltando a fazer {what}");
+                    }
+                }
                 var mana = await ManaReader.ReadAsync(shot);
                 if (mana == null)
                 {
@@ -599,6 +635,19 @@ public sealed class AutoEngine : IDisposable
         if (moved > 0) Post($"{name}  [{r.Name}]  guardou {moved} blank rune{(moved == 1 ? "" : "s")} na backpack");
     }
 
+    /// <summary>
+    /// Capacity da janela (ver <see cref="ManaReader.ReadCapacityAsync"/>). Reaproveita a leitura de até 3 s atrás
+    /// (cada leitura passa pelo leitor de texto, e as runas apertam a cada fração de segundo). null = não deu para ler.
+    /// </summary>
+    async Task<int?> ReadCapCachedAsync(IntPtr hwnd, Bitmap shot)
+    {
+        long now = _clock.ElapsedMilliseconds;
+        if (_capRead.TryGetValue(hwnd, out var last) && now - last.At < 3000) return last.Cap;
+        var cap = await ManaReader.ReadCapacityAsync(shot);
+        if (cap is { } c) _capRead[hwnd] = (c, now);
+        return cap;
+    }
+
     /// <summary>Imagem de uma blank rune no inventário, que vem com o programa.</summary>
     public static string BlankImagePath => Path.Combine(AppContext.BaseDirectory, "imagens", "blank rune inventario.png");
 
@@ -648,7 +697,7 @@ public sealed class AutoEngine : IDisposable
                 if (r.MinCap > 0)
                 {
                     // capacity baixa: não faz food (o personagem ficaria pesado demais). Sem conseguir ler, também não faz.
-                    var cap = await ManaReader.ReadCapacityAsync(shot);
+                    var cap = await ReadCapCachedAsync(t.Hwnd, shot);
                     bool low = _lowCap.GetValueOrDefault(key);
                     if (cap == null)
                     {

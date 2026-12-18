@@ -11,6 +11,11 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 8, 10), new Item[]
+        {
+            new("Blank Rune: parar com cap baixa", "na regra de fazer runas, com a Blank Rune marcada, escolha a capacity mínima (vem 2). O Cebolão lê a capacity na janela \"Health\" do jogo e não faz blank rune com a cap abaixo desse número; volta quando a cap subir. As outras runas (ex.: GFB) não conferem a cap. Coloque 0 para não conferir."),
+            new("Munição: parar com cap baixa", "na regra de fazer munição, escolha a capacity mínima (vem 2). O Cebolão não faz munição com a cap abaixo desse número e volta quando a cap subir. Coloque 0 para não conferir."),
+        }),
         new(new Version(1, 8, 9), new Item[]
         {
             new("Blank Rune e GFB em regras separadas", "com uma regra de Blank Rune (com mínimo) e outra de runa (ex.: GFB) no mesmo personagem, a GFB só começa depois que as blank runes chegam no mínimo escolhido (e foram guardadas na backpack). Antes ela fazia GFB nos intervalos entre uma blank e outra, e enquanto a blank esperava a mana encher. Depois a GFB gasta as blank runes até acabarem, e aí volta a fazer blank runes até o mínimo."),

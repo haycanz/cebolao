@@ -188,6 +188,9 @@ public class KeyRule
     /// <summary>Tipo Fazer food: não faz food com a capacity (lida na janela "Health") abaixo disto. 0 = não confere.</summary>
     public int MinCap { get; set; } = 10;
 
+    /// <summary>Tipos Runa e Munição: não faz com a capacity (lida na janela "Health") abaixo disto. 0 = não confere.</summary>
+    public int RuneMinCap { get; set; } = 2;
+
     /// <summary>Tipo Fazer food: depois de fazer, arrasta (com Ctrl) a food nova até o montinho igual na área.</summary>
     public bool StackFood { get; set; }
 
