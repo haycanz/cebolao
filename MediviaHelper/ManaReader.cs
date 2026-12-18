@@ -53,6 +53,36 @@ internal static class ManaReader
         return new Result(full ? bestMax : (int)Math.Floor(ratio * bestMax), bestMax, full, true);
     }
 
+    // "Capacity: 138" embaixo das barras (a partir do canto de cima/esquerda do título "Health")
+    static readonly Rectangle CapStrip = new(-22, 74, 200, 24);
+    static readonly Regex CapText = new(@"ca[pb]\w*\s*[:;.]?\s*(\d[\d.,]*)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>Capacity do personagem (texto "Capacity: 138" da janela "Health"), ou null se não deu para ler.</summary>
+    public static async Task<int?> ReadCapacityAsync(Bitmap shot)
+    {
+        if (ImageFinder.Load(AnchorPath) is not { } finder) return null;
+        if (finder.Find(shot) is not { } a) return null;
+        var strip = new Rectangle(a.X + CapStrip.X, a.Y + CapStrip.Y, CapStrip.Width, CapStrip.Height);
+        // duas leituras iguais seguidas, ou a única que deu (o leitor às vezes troca um número)
+        int? first = null;
+        foreach (var (white, scale) in new[] { (true, 2), (true, 3), (false, 2), (false, 3) })
+        {
+            foreach (var line in await Ocr.ReadAsync(shot, strip, white, scale))
+            {
+                var m = CapText.Match(line.Text);
+                if (!m.Success) continue;
+                string n = m.Groups[1].Value.TrimEnd('.', ',');
+                // "1.234" / "1,234" = milhar; "138.50" = decimal (fica com a parte inteira)
+                var parts = n.Split('.', ',');
+                string whole = parts.Length > 1 && parts[^1].Length == 3 ? string.Concat(parts) : parts[0];
+                if (!int.TryParse(whole, out int cap)) continue;
+                if (first == cap) return cap;
+                first ??= cap;
+            }
+        }
+        return first;
+    }
+
     static IEnumerable<(int Cur, int Max)> Parse(List<Ocr.Line> lines)
     {
         foreach (var line in lines)

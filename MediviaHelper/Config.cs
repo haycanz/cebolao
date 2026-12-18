@@ -185,6 +185,9 @@ public class KeyRule
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HasStackLimit => Kind == RuleKind.MakeFood && FoodImages.Count > 0 && (FoodX != 0 || FoodY != 0);
 
+    /// <summary>Tipo Fazer food: não faz food com a capacity (lida na janela "Health") abaixo disto. 0 = não confere.</summary>
+    public int MinCap { get; set; } = 10;
+
     /// <summary>Tipo Fazer food: depois de fazer, arrasta (com Ctrl) a food nova até o montinho igual na área.</summary>
     public bool StackFood { get; set; }
 

@@ -45,6 +45,8 @@ public sealed class AutoEngine : IDisposable
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), int> _blankTargetMiss = new();
     // fazer food: parado porque um montinho passou de 10 (regra, janela)
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _bigStack = new();
+    // fazer food: parado porque a capacity está abaixo do mínimo da regra (regra, janela)
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _lowCap = new();
     // empilhar food: desligado porque arrastou e não juntou (regra, janela)
     readonly System.Collections.Concurrent.ConcurrentDictionary<(string RuleId, IntPtr Hwnd), bool> _stackOff = new();
     // janela "Move Stackable Item" esquecida aberta: desde quando está na tela, e quando olhar de novo (por janela)
@@ -121,6 +123,7 @@ public sealed class AutoEngine : IDisposable
         _blankTarget.Clear();
         _blankTargetMiss.Clear();
         _bigStack.Clear();
+        _lowCap.Clear();
         _stackOff.Clear();
         _dialogSince.Clear();
         _dialogCheckAt.Clear();
@@ -194,8 +197,15 @@ public sealed class AutoEngine : IDisposable
                     }
                     if (r.IsSpell)
                     {
+                        // blank rune numa regra e outra runa (ex.: GFB) noutra, no mesmo personagem: a outra runa só
+                        // roda depois que a regra da blank chegou no mínimo (senão faz GFB nos intervalos entre uma
+                        // blank e outra, e enquanto a blank espera a mana encher)
+                        var feeder = BlankFeeder(r, mine);
+                        if (feeder != null && !_blankEnough.GetValueOrDefault((feeder.Id, t.Hwnd))) continue;
+                        // a regra da blank, com outra runa no mesmo personagem: só volta a fazer quando acabarem as blank runes
+                        bool partner = r.UsesBlankMin && mine.Any(x => BlankFeeder(x, mine) == r);
                         // primeiro confere a hotkey no Ctrl+K; depois lê a mana e só então aperta
-                        if (RuneReady(r, t, now)) StartRuneStep(r, t, now);
+                        if (RuneReady(r, t, now)) StartRuneStep(r, t, now, feeder, partner);
                         break;
                     }
                     Point? found = null;
@@ -271,7 +281,18 @@ public sealed class AutoEngine : IDisposable
     /// Runas: lê a mana na janela "Health". Com mana para a runa, aperta a hotkey; quando a mana fica abaixo do
     /// custo da runa, para e espera a mana encher TODA antes de voltar a fazer runas.
     /// </summary>
-    void StartRuneStep(KeyRule r, Target t, long now)
+    /// <summary>
+    /// Regra de runa (não blank, sem blank junto) cujo personagem tem também uma regra só de Blank Rune com mínimo
+    /// ligada: devolve essa regra da blank (a que "alimenta" esta com blank runes). Senão, null.
+    /// </summary>
+    static KeyRule? BlankFeeder(KeyRule r, List<KeyRule> mine) =>
+        r.Kind == RuleKind.Rune && r.RuneId != KeyRule.BlankId && !r.UsesBlankCombo
+            ? mine.FirstOrDefault(x => x.UsesBlankMin)
+            : null;
+
+    /// <param name="feeder">regra da blank rune do mesmo personagem (esta regra gasta as blank runes que ela faz).</param>
+    /// <param name="partner">esta é a regra da blank e tem outra runa no mesmo personagem gastando as blank runes.</param>
+    void StartRuneStep(KeyRule r, Target t, long now, KeyRule? feeder = null, bool partner = false)
     {
         var key = (r.Id, t.Hwnd);
         var rune = Runes.Find(r.RuneId);
@@ -342,6 +363,13 @@ public sealed class AutoEngine : IDisposable
                     }
                     blanks = have;
                     bool enough = _blankEnough.GetValueOrDefault(key);
+                    // com outra runa gastando as blank runes: deixa ela gastar até acabarem, só então volta a fazer
+                    // (senão faz 1 blank, 1 GFB, 1 blank...)
+                    if (enough && partner && have > 0)
+                    {
+                        _next[key] = Now() + 5000;
+                        return;
+                    }
                     if (have >= r.BlankMin)
                     {
                         if (!enough)
@@ -357,7 +385,30 @@ public sealed class AutoEngine : IDisposable
                     if (enough)
                     {
                         _blankEnough[key] = false;
-                        Post($"{name}  [{r.Name}]  só {have} blank runes na tela (mínimo {KeyRule.BlankAmountText(r.BlankMin)}): voltando a fazer");
+                        Post(partner
+                            ? $"{name}  [{r.Name}]  acabaram as blank runes: fazendo blank rune até ter {KeyRule.BlankAmountText(r.BlankMin)}"
+                            : $"{name}  [{r.Name}]  só {have} blank runes na tela (mínimo {KeyRule.BlankAmountText(r.BlankMin)}): voltando a fazer");
+                    }
+                }
+                else if (feeder != null)
+                {
+                    // runa que gasta as blank runes feitas pela regra da blank: acabaram, devolve a vez para ela
+                    if (CountBlankRunes(shot) is not { } have)
+                    {
+                        _next[key] = Now() + 60_000;
+                        PostOnce($"[{r.Name}] NÃO fez runa: faltou a imagem {Path.GetFileName(BlankImagePath)} na pasta imagens");
+                        return;
+                    }
+                    blanks = have;
+                    if (have == 0)
+                    {
+                        var fk = (feeder.Id, t.Hwnd);
+                        if (_blankEnough.TryGetValue(fk, out bool was) && was)
+                            Post($"{name}  [{r.Name}]  acabaram as blank runes: parou, agora [{feeder.Name}] faz blank rune até ter {KeyRule.BlankAmountText(feeder.BlankMin)}");
+                        _blankEnough[fk] = false;
+                        _next[fk] = 0; // a regra da blank volta já
+                        _next[key] = Now() + 1000;
+                        return;
                     }
                 }
                 var mana = await ManaReader.ReadAsync(shot);
@@ -592,6 +643,30 @@ public sealed class AutoEngine : IDisposable
                     {
                         _bigStack[key] = false;
                         Post($"{name}  [{r.Name}]  food com menos de 10 na área: voltando a fazer food");
+                    }
+                }
+                if (r.MinCap > 0)
+                {
+                    // capacity baixa: não faz food (o personagem ficaria pesado demais). Sem conseguir ler, também não faz.
+                    var cap = await ManaReader.ReadCapacityAsync(shot);
+                    bool low = _lowCap.GetValueOrDefault(key);
+                    if (cap == null)
+                    {
+                        _next[key] = Now() + 10_000;
+                        PostOnce($"{name}  [{r.Name}]  NÃO fez food: não consegui ler a capacity. A janela \"Health\" precisa estar aberta no jogo.");
+                        return;
+                    }
+                    if (cap < r.MinCap)
+                    {
+                        if (!low) Post($"{name}  [{r.Name}]  capacity {cap} abaixo de {r.MinCap}: parou de fazer food até a capacity subir");
+                        _lowCap[key] = true;
+                        _next[key] = Now() + 10_000;
+                        return;
+                    }
+                    if (low)
+                    {
+                        _lowCap[key] = false;
+                        Post($"{name}  [{r.Name}]  capacity {cap} (mínimo {r.MinCap}): voltando a fazer food");
                     }
                 }
                 if (_runToken.IsCancellationRequested) return;

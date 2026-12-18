@@ -9,7 +9,7 @@ public partial class RulesForm
     Panel _timedPanel = null!, _pixelPanel = null!, _runePanel = null!, _ammoPanel = null!, _foodPanel = null!, _makeFoodPanel = null!;
     // fazer food
     ComboBox _mfKey = null!;
-    NumericUpDown _mfMin = null!, _mfMax = null!;
+    NumericUpDown _mfMin = null!, _mfMax = null!, _mfCap = null!;
     CheckBox _mfStack = null!;
     /// <summary>Mensagem do último teste / conferência (mostrada junto com o "Agora").</summary>
     string _note = "";
@@ -179,6 +179,14 @@ public partial class RulesForm
         b.Row("Apertar a cada:", Range(out _mfMin, out _mfMax, 0.5m, 3600, 1, 1, "segundos",
             (r, lo, hi) => { r.MinDelayMs = ToMs(lo); r.MaxDelayMs = ToMs(hi); }),
             "A cada vez, espera um tempo sorteado entre o mínimo e o máximo antes de apertar de novo.");
+        _mfCap = new NumericUpDown { Width = 75, Minimum = 0, Maximum = 100000 };
+        _mfCap.ValueChanged += (_, _) => Edit(r => r.MinCap = (int)_mfCap.Value);
+        var capRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        capRow.Controls.Add(_mfCap);
+        capRow.Controls.Add(new Label { AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(4, 6, 0, 0), Text = "de cap (0 = não confere)" });
+        b.Row("Parar com menos de:", capRow,
+            "O Cebolão lê a capacity na janela \"Health\" do jogo. Com a cap abaixo deste número, ele não faz food " +
+            "(para o personagem não ficar pesado demais) e volta quando a cap subir. A janela \"Health\" precisa estar aberta.");
 
         b.Section("Parar se tiver food demais (opcional):",
             "Ele procura as comidas destas imagens na área que você escolher e lê o número no canto de baixo de cada uma. " +
@@ -546,6 +554,7 @@ public partial class RulesForm
                     _mfKey.SelectedIndex = Array.FindIndex(HotkeyWriter.KeyChoices, k => k.Equals(r.Key, StringComparison.OrdinalIgnoreCase));
                     SetRange(_mfMin, _mfMax, r.MinDelayMs / 1000m, r.MaxDelayMs / 1000m);
                     _mfStack.Checked = r.StackFood;
+                    _mfCap.Value = Math.Clamp(r.MinCap, 0, 100000);
                     UseFoodControls(_makeFoodCtl);
                     FillFood(r);
                     break;
