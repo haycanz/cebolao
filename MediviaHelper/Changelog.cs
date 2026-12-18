@@ -11,6 +11,10 @@ internal static class Changelog
 
     public static readonly Entry[] Entries =
     {
+        new(new Version(1, 8, 8), new Item[]
+        {
+            new("Botão Atualizar", "só aparece quando tem versão nova do Cebolão para baixar."),
+        }),
         new(new Version(1, 8, 7), new Item[]
         {
             new("Backpack principal", "na regra de fazer runas, com a Blank Rune marcada, escolha a sua backpack principal pela imagem. O Cebolão lê o nome no título das janelas de backpack no jogo e nunca arrasta blank runes para dentro dela; as blank runes soltas nela vão para as outras backpacks. Se não conseguir ler o nome de uma backpack, ele também não guarda nela."),
@@ -270,8 +274,8 @@ internal class ChangelogForm : Form
         Controls.Add(textPanel);
         Controls.Add(bottom);
         Theme.StyleForm(this);
-        // o tema pinta as caixas de texto; o fundo do texto continua o escolhido acima
-        box.BackColor = textPanel.BackColor = back;
+        // o tema pinta as caixas de texto; o fundo da janela toda (texto e rodapé do OK) é um só, o escolhido acima
+        BackColor = bottom.BackColor = box.BackColor = textPanel.BackColor = back;
         Load += (_, _) => { Fill(); FitHeight(); };
         Shown += (_, _) => ok.Focus();
     }

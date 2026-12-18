@@ -61,11 +61,9 @@ public class MainForm : Form
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));   // teclas automáticas + log (fica com o resto)
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // status
 
-        // atualizar o programa (versão nova no GitHub): fica embaixo do log, à esquerda
-        _updateBtn = new Button { Text = $"Atualizar (v{Updater.Text(Updater.Current)})", AutoSize = true, Margin = new Padding(0, 3, 3, 0) };
+        // atualizar o programa (versão nova no GitHub): fica embaixo do log, à esquerda; só aparece quando tem versão nova
+        _updateBtn = new Button { Text = $"Atualizar (v{Updater.Text(Updater.Current)})", AutoSize = true, Margin = new Padding(0, 3, 3, 0), Visible = false };
         _updateBtn.Click += async (_, _) => await CheckForUpdate();
-        // o botão não muda de tamanho com o texto (senão pula para a linha de baixo): textos curtos e largura fixa
-        Load += (_, _) => _updateBtn.MinimumSize = new Size(_updateBtn.Width, 0);
 
         // lista de janelas
         _windows = new ListView
@@ -1098,12 +1096,17 @@ public class MainForm : Form
             if (IsDisposed) return;
             bool newer = latest != null && latest.Version > Updater.Current;
             _updateNotice.Visible = newer;
+            if (!_updateBtn.Enabled) return; // procurando/baixando agora: não mexe no botão
+            _updateBtn.Visible = newer; // o botão só aparece se a pessoa não está na versão mais nova
             if (newer)
             {
                 _updateNotice.Text = $"Programa desatualizado: tem a versão {Updater.Text(latest!.Version)} (a sua é {Updater.Text(Updater.Current)}). Clique aqui ou em Atualizar.";
                 _updateNotice.ForeColor = Theme.Bad;
                 _updateBtn.Text = $"Atualizar p/ v{Updater.Text(latest.Version)}";
                 _updateBtnText = _updateBtn.Text;
+                // o botão não muda de tamanho com o texto (senão pula para a linha de baixo): largura fixa
+                _updateBtn.MinimumSize = Size.Empty;
+                _updateBtn.MinimumSize = new Size(_updateBtn.GetPreferredSize(Size.Empty).Width, 0);
             }
         }
         catch { } // sem internet / GitHub fora: tenta de novo mais tarde
